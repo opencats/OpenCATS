@@ -540,4 +540,394 @@ class OperationsReportTest extends DatabaseTestCase
         self::assertSame(2,$this->report(array('view'=>'outcomes'))['outcomes']['totals']['placements']);
     }
 
+    private function conversion($changes = array())
+    {
+        return $this->report(array_replace(array('view'=>'conversion','range'=>'custom','start'=>'2024-02-01','end'=>'2024-02-29'),$changes))['conversion'];
+    }
+
+    public function testConversionFirstSubmissionDeduplicationSkippedAndReversedStages(): void
+    {
+        $pair=$this->outcomePair('Direct placement');
+        $this->outcomeEvent($pair,400,'2024-02-01 12:00:00');
+        $this->outcomeEvent($pair,400,'2024-02-02 12:00:00');
+        $this->outcomeEvent($pair,800,'2024-02-03 12:00:00');
+        $this->outcomeEvent($pair,800,'2024-06-01 12:00:00'); // Repeat after 90 days is not a new late outcome.
+        $this->outcomeEvent($pair,700,'2024-02-04 12:00:00',800);
+        $this->db->query("INSERT INTO candidate_joborder (candidate_id,joborder_id,status) VALUES ($pair[0],$pair[1],800)");
+        $offer=$this->outcomePair('Direct offer');
+        $this->outcomeEvent($offer,400,'2024-02-05 12:00:00');
+        $this->outcomeEvent($offer,600,'2024-02-06 12:00:00');
+        $prior=$this->outcomePair('Earlier submission');
+        $this->outcomeEvent($prior,400,'2024-01-31 12:00:00');
+        $this->outcomeEvent($prior,400,'2024-02-02 12:00:00');
+        $this->outcomeEvent($prior,800,'2024-02-03 12:00:00');
+        $r=$this->conversion();
+        self::assertSame(2,$r['totals']['submissions']);
+        self::assertSame(2,$r['totals']['eligible']);
+        self::assertSame(0,$r['totals']['interviews']);
+        self::assertSame(1,$r['totals']['converted_offers']);
+        self::assertSame(1,$r['totals']['converted_placements']);
+        self::assertSame(0,$r['totals']['late_placements']);
+        self::assertEquals(50.0,100*$r['totals']['converted_placements']/$r['totals']['eligible']);
+        self::assertCount(1,$this->conversion(array('progress'=>'placements'))['details']);
+        self::assertCount(0,$this->conversion(array('progress'=>'interviews'))['details']);
+    }
+
+    public function testConversionWindowIsInclusiveAt90DaysAndRetainsLateOutcomes(): void
+    {
+        $pair=$this->outcomePair();
+        $this->outcomeEvent($pair,500,'2024-02-01 11:59:59'); // Before submission is not subsequent progress.
+        $this->outcomeEvent($pair,400,'2024-02-01 12:00:00');
+        $this->outcomeEvent($pair,500,'2024-05-01 12:00:00'); // Exactly 90 days, leap year.
+        $this->outcomeEvent($pair,600,'2024-05-01 12:00:01');
+        $this->outcomeEvent($pair,800,'2024-06-01 12:00:00');
+        $r=$this->conversion();
+        self::assertSame(1,$r['totals']['converted_interviews']);
+        self::assertSame(0,$r['totals']['converted_offers']);
+        self::assertSame(0,$r['totals']['converted_placements']);
+        self::assertSame(1,$r['totals']['late_offers']);
+        self::assertSame(1,$r['totals']['late_placements']);
+        self::assertCount(1,$this->conversion(array('progress'=>'late'))['details']);
+        self::assertSame('2024-06-01 12:00:00',$r['details'][0]['placements']);
+        self::assertSame(0,$this->conversion(array('start'=>'2024-03-01','end'=>'2024-03-31'))['totals']['submissions']);
+    }
+
+    public function testConversionRecentSubmissionsArePendingRatherThanFailed(): void
+    {
+        $pair=$this->outcomePair();
+        $this->outcomeEvent($pair,400,date('Y-m-d H:i:s',strtotime('-2 days')));
+        $this->outcomeEvent($pair,600,date('Y-m-d H:i:s',strtotime('-1 day')));
+        $this->outcomeEvent($pair,800,date('Y-m-d H:i:s',strtotime('+1 day')));
+        $r=$this->conversion(array('start'=>date('Y-m-d',strtotime('-5 days')),'end'=>date('Y-m-d')));
+        self::assertSame(1,$r['totals']['submissions']);
+        self::assertSame(1,$r['totals']['progressing']);
+        self::assertSame(0,$r['totals']['eligible']);
+        self::assertSame(1,$r['totals']['offers']);
+        self::assertSame(0,$r['totals']['converted_offers']);
+        self::assertSame(0,$r['totals']['placements']);
+        self::assertFalse($r['details'][0]['eligible']);
+        $boundary=$this->outcomePair('Ninety day boundary');
+        $this->outcomeEvent($boundary,400,date('Y-m-d H:i:s',strtotime('-90 days')));
+        $mature=$this->conversion(array('start'=>date('Y-m-d',strtotime('-91 days')),'end'=>date('Y-m-d')));
+        self::assertSame(1,$mature['totals']['eligible']);
+    }
+
+    public function testConversionMultipleVacanciesCandidatesFullClosedAndCurrentDeskReconcile(): void
+    {
+        $pair=$this->outcomePair();
+        $second=$this->outcomePair();
+        $this->db->query("UPDATE joborder SET status='Full',recruiter=9,owner=9 WHERE joborder_id=$this->job");
+        $this->db->query("INSERT INTO joborder (title,status,desk_id) VALUES ('Closed vacancy','Closed',NULL)");
+        $job=(int) $this->db->getLastInsertID();
+        $this->db->query("INSERT INTO candidate_joborder (candidate_id,joborder_id,status) VALUES ($pair[0],$job,800)");
+        foreach (array($pair,$second,array($pair[0],$job)) as $p)
+        {
+            $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+            $this->outcomeEvent($p,800,'2024-02-02 12:00:00');
+        }
+        $r=$this->conversion();
+        self::assertSame(3,$r['totals']['submissions']);
+        self::assertCount(3,$r['details']);
+        self::assertSame(array(0=>'Unassigned'),$r['choices']['recruiter']);
+        self::assertSame(3,$r['groups']['recruiter'][0]['converted_placements']);
+        self::assertSame(1,$r['groups']['desk'][0]['converted_placements']);
+        foreach (array('submissions','eligible','converted_placements') as $key)
+        {
+            self::assertSame($r['totals'][$key],array_sum(array_column($r['groups']['desk'],$key)));
+            self::assertSame($r['totals'][$key],array_sum(array_column($r['months'],$key)));
+        }
+        self::assertSame(1,$this->conversion(array('desk'=>'0','recruiter'=>'0'))['totals']['submissions']);
+        $this->db->query("UPDATE joborder SET desk_id=3 WHERE joborder_id=$this->job");
+        self::assertSame(2,$this->conversion(array('desk'=>'3'))['totals']['submissions']);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->conversion(array('recruiter'=>'9'));
+    }
+
+    public function testConversionMissingDatesAndCurrentStatusNeverManufactureMilestones(): void
+    {
+        $undated=$this->outcomePair('Missing date');
+        $this->outcomeEvent($undated,400,'1000-01-01 00:00:00');
+        $this->outcomeEvent($undated,400,'2024-02-01 00:00:00');
+        $this->outcomeEvent($undated,800,'2024-02-02 00:00:00');
+        $noHistory=$this->outcomePair('Only current status');
+        $this->db->query("UPDATE candidate_joborder SET status=800 WHERE candidate_id=$noHistory[0]");
+        $r=$this->conversion();
+        self::assertSame(1,$r['totals']['undated']);
+        self::assertSame(0,$r['totals']['submissions']);
+        self::assertSame(0,$r['totals']['placements']);
+        self::assertSame(array(),$r['details']);
+        $this->db->query('UPDATE candidate_joborder_status SET is_enabled=0 WHERE candidate_joborder_status_id=800');
+        $pair=$this->outcomePair();
+        $this->outcomeEvent($pair,400,'2024-02-01 00:00:00');
+        $this->outcomeEvent($pair,800,'2024-02-02 00:00:00');
+        self::assertSame(1,$this->conversion()['totals']['placements']); // Disabled picker does not erase history.
+    }
+
+    public function testConversionHiddenParentsMissingRelationshipsAndAclFailClosed(): void
+    {
+        $visible=$this->outcomePair();
+        $this->outcomeEvent($visible,400,'2024-02-01 12:00:00');
+        $this->db->query("INSERT INTO candidate_joborder (candidate_id,joborder_id,status) VALUES ($this->candidate,$this->job,400)");
+        $this->outcomeEvent(array($this->candidate,$this->job),400,'2024-02-01 12:00:00');
+        $hidden=$this->outcomePair('Hidden');
+        $this->db->query("INSERT INTO joborder (title,is_admin_hidden,desk_id) VALUES ('Secret',1,3)");
+        $hiddenJob=(int) $this->db->getLastInsertID();
+        $this->db->query("UPDATE candidate_joborder SET joborder_id=$hiddenJob WHERE candidate_id=$hidden[0]");
+        $this->outcomeEvent(array($hidden[0],$hiddenJob),400,'2024-02-01 12:00:00');
+        $orphan=$this->outcomePair();
+        $this->outcomeEvent($orphan,400,'2024-02-01 12:00:00');
+        $this->db->query("DELETE FROM candidate_joborder WHERE candidate_id=$orphan[0]");
+        $r=$this->conversion();
+        self::assertSame(1,$r['totals']['submissions']);
+        self::assertArrayNotHasKey(3,$r['choices']['desk']);
+        $this->overrides['candidates.hidden']=ACCESS_LEVEL_SA;
+        self::assertSame(2,$this->conversion()['totals']['submissions']);
+        $this->overrides['candidates.show']=0;
+        $r=$this->conversion();
+        self::assertFalse($r['available']);
+        self::assertSame(array(),$r['details']);
+        self::assertSame(array('recruiter'=>array(),'desk'=>array()),$r['choices']);
+        $this->overrides['reports.show']=0;
+        $this->expectException(\RuntimeException::class);
+        $this->conversion();
+    }
+
+    public function testConversionBoundedBatchesPagerAndChartReconciliation(): void
+    {
+        for ($i=0;$i<205;++$i)
+        {
+            $p=$this->outcomePair(sprintf('Candidate %03d',$i));
+            $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+            if ($i%2===0) $this->outcomeEvent($p,800,'2024-02-02 12:00:00');
+        }
+        $before=(int) $this->db->getAssoc("SHOW SESSION STATUS LIKE 'Questions'")['Value'];
+        $r=$this->conversion(array('page'=>'999'));
+        $after=(int) $this->db->getAssoc("SHOW SESSION STATUS LIKE 'Questions'")['Value'];
+        self::assertLessThan(12,$after-$before,'Queries grow by batches, never by candidate.');
+        self::assertSame(205,$r['totals']['submissions']);
+        self::assertSame(205,$r['pager']->getTotalRows());
+        self::assertCount(5,$r['details']);
+        self::assertEquals(9,$r['pager']->getCurrentPage());
+        self::assertSame('Candidate 200 Person',$r['details'][0]['title']);
+        $converted=$this->conversion(array('progress'=>'placements','page'=>'2'));
+        self::assertSame(103,$converted['pager']->getTotalRows());
+        self::assertCount(25,$converted['details']);
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        $chart=\Charts::candidateConversion($r['groups']['desk']);
+        self::assertSame(array(103),$chart['datasets'][3]['data']);
+        self::assertSame(array(205),$chart['datasets'][0]['data']);
+        self::assertSame(103,array_sum(array_column($r['months'],'placements')));
+    }
+
+    public function testConversionTemplateEscapingBusinessLanguageCountsRatesAndDestinations(): void
+    {
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        $this->conversionRecruiter(2,'<img src=x onerror=alert(2)>','Recruiter');
+        $p=$this->outcomePair('<svg onload=alert(1)>');
+        $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+        $this->outcomeEvent($p,600,'2024-02-02 12:00:00');
+        $report=$this->report(array('view'=>'conversion','range'=>'custom','start'=>'2024-02-01','end'=>'2024-02-29'));
+        $t=new \Template(); $t->assign('operations',$report);
+        ob_start();
+        try { $t->display('modules/reports/Operations.tpl'); $html=ob_get_contents(); }
+        finally { ob_end_clean(); }
+        self::assertStringNotContainsString('<svg',$html);
+        self::assertStringNotContainsString('<img',$html);
+        self::assertStringContainsString('&lt;img src=x onerror=alert(2)&gt; Recruiter',$html);
+        self::assertStringContainsString('&lt;svg onload=alert(1)&gt;',$html);
+        self::assertStringContainsString('100.0% (1 of 1)',$html);
+        self::assertStringContainsString('0.0% (0 of 1)',$html);
+        self::assertStringContainsString('candidateID='.$p[0],$html);
+        self::assertStringContainsString('jobOrderID='.$p[1],$html);
+        self::assertStringNotContainsString('denominator',$html);
+        self::assertStringNotContainsString('cohort',$html);
+        self::assertStringNotContainsString('Event actor',$html);
+    }
+
+    public function testConversionFractionalOffsetAndPeriodBoundary(): void
+    {
+        $session=$this->createStub(\CATSSession::class);
+        $session->method('getUserID')->willReturn(1);
+        $session->method('getAccessLevel')->willReturn(200);
+        $session->method('isLoggedIn')->willReturn(true);
+        $session->method('getTimeZoneOffset')->willReturn(5.5);
+        $_SESSION['CATS']=$session;
+        foreach (array('2024-02-28 18:29:59','2024-02-28 18:30:00','2024-02-29 18:29:59','2024-02-29 18:30:00') as $date)
+        {
+            $p=$this->outcomePair(); $this->outcomeEvent($p,400,$date);
+        }
+        $r=$this->conversion(array('start'=>'2024-02-29','end'=>'2024-02-29'));
+        self::assertSame(2,$r['totals']['submissions']);
+        self::assertSame('2024-02-29',$r['details'][0]['sourceDate']);
+    }
+
+    public function testConversionArraySelectionIsRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->conversion(array('progress'=>array('offers')));
+    }
+
+
+    public function testConversionUsesOneDatabaseBoundaryDespitePhpTimezoneNormalization(): void
+    {
+        $p=$this->outcomePair();
+        $this->outcomeEvent($p,400,'2024-03-31 01:30:00');
+        $this->outcomeEvent($p,500,'2024-06-29 01:30:00');
+        $this->outcomeEvent($p,800,'2024-06-29 01:30:01');
+        $timezone=date_default_timezone_get();
+        date_default_timezone_set('Europe/London');
+        try
+        {
+            $r=$this->conversion(array('start'=>'2024-03-31','end'=>'2024-03-31'));
+            self::assertSame(1,$r['totals']['eligible']);
+            self::assertSame(1,$r['totals']['converted_interviews']);
+            self::assertSame(0,$r['totals']['converted_placements']);
+            self::assertSame(1,$r['totals']['late_placements']);
+        }
+        finally { date_default_timezone_set($timezone); }
+    }
+
+
+    public function testConversionTrustsRecordedMilestonesIncludingIdenticalPreviousStages(): void
+    {
+        $p=$this->outcomePair();
+        foreach (array(400,500,600,800) as $i=>$stage)
+        {
+            $this->outcomeEvent($p,$stage,'2024-02-0'.($i+1).' 12:00:00',$stage);
+            $this->outcomeEvent($p,$stage,'2024-02-10 12:00:00',$stage);
+        }
+        $r=$this->conversion(array('end'=>'2024-02-01'));
+        foreach (array('submissions','interviews','offers','placements','converted_interviews','converted_offers','converted_placements') as $key)
+            self::assertSame(1,$r['totals'][$key]);
+        self::assertSame('2024-02-01',$r['details'][0]['sourceDate']);
+    }
+
+
+    private function conversionRecruiter($id, $first, $last, $level = 200)
+    {
+        $this->db->query('INSERT INTO user (user_id,user_name,first_name,last_name,access_level) VALUES (' .
+            (int) $id . ',' . $this->db->makeQueryString('report-recruiter-'.$id) . ',' .
+            $this->db->makeQueryString($first) . ',' . $this->db->makeQueryString($last) . ',' . (int) $level . ')');
+    }
+
+    public function testConversionCurrentRecruiterFiltersTransfersAndIndependentDesksReconcile(): void
+    {
+        $this->conversionRecruiter(2,'Alex','Morgan');
+        $this->conversionRecruiter(3,'Priya','Shah');
+        $this->conversionRecruiter(4,'Unrelated','Owner');
+        $this->db->query("UPDATE joborder SET owner=4 WHERE joborder_id=$this->job");
+        $jobs=array($this->job);
+        foreach (array(array(2,2),array(3,1),array('NULL',3)) as $assignment)
+        {
+            $this->db->query("INSERT INTO joborder (title,status,recruiter,owner,desk_id) VALUES ('Comparison vacancy','Closed',$assignment[0],4,$assignment[1])");
+            $jobs[]=(int) $this->db->getLastInsertID();
+        }
+        $p1=$this->outcomePair('First candidate',$jobs[0]);
+        $pairs=array($p1,$this->outcomePair('Second candidate',$jobs[0]));
+        $this->db->query("INSERT INTO candidate_joborder (candidate_id,joborder_id,status) VALUES ($p1[0],$jobs[1],400)");
+        $pairs[]=array($p1[0],$jobs[1]);
+        $pairs[]=$this->outcomePair('Other recruiter',$jobs[2]);
+        $pairs[]=$this->outcomePair('Unassigned recruiter',$jobs[3]);
+        foreach ($pairs as $p) $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+        foreach (array(500,600,800) as $stage) $this->outcomeEvent($pairs[0],$stage,'2024-02-02 12:00:00');
+        $this->outcomeEvent($pairs[1],500,'2024-02-02 12:00:00');
+        $this->outcomeEvent($pairs[2],800,'2024-02-02 12:00:00');
+        foreach (array(600,800) as $stage) $this->outcomeEvent($pairs[3],$stage,'2024-02-02 12:00:00');
+        $before=$this->conversion();
+        self::assertSame(array(2=>'Alex Morgan',3=>'Priya Shah',0=>'Unassigned'),$before['choices']['recruiter']);
+        self::assertArrayNotHasKey(4,$before['choices']['recruiter']);
+        self::assertSame(3,$before['groups']['recruiter'][2]['submissions']);
+        self::assertSame(2,$before['groups']['recruiter'][2]['converted_placements']);
+        self::assertSame(1,$before['groups']['recruiter'][3]['converted_placements']);
+        self::assertSame(1,$before['groups']['recruiter'][0]['submissions']);
+        $alex=$this->conversion(array('recruiter'=>'2'));
+        self::assertSame(3,$alex['totals']['eligible']);
+        self::assertSame(2,$alex['totals']['converted_placements']);
+        self::assertCount(3,$alex['details']);
+        self::assertSame(array(2),array_values(array_unique(array_map('intval',array_column($alex['details'],'recruiter')))));
+        self::assertSame(2,$this->conversion(array('recruiter'=>'2','progress'=>'placements'))['pager']->getTotalRows());
+        self::assertSame(1,$this->conversion(array('recruiter'=>'2','desk'=>'2'))['totals']['submissions']);
+        self::assertSame(1,$this->conversion(array('recruiter'=>'0'))['totals']['submissions']);
+        foreach (array_keys($before['totals']) as $key)
+        {
+            self::assertSame($before['totals'][$key],array_sum(array_column($before['groups']['recruiter'],$key)));
+            self::assertSame($before['totals'][$key],array_sum(array_column($before['groups']['desk'],$key)));
+        }
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        $chart=\Charts::candidateConversion($before['groups']['recruiter']);
+        self::assertSame(array(3,1,1),$chart['datasets'][0]['data']);
+        self::assertSame(array(2,1,0),$chart['datasets'][3]['data']);
+        self::assertSame('Full 90 days',$chart['datasets'][0]['label']);
+        $history=$this->db->getAssoc('SELECT COUNT(*) AS n FROM candidate_joborder_status_history')['n'];
+        $this->db->query("UPDATE joborder SET recruiter=3 WHERE joborder_id=$this->job");
+        $after=$this->conversion();
+        self::assertSame($before['totals'],$after['totals']);
+        self::assertSame($before['groups']['desk'],$after['groups']['desk']);
+        self::assertSame(1,$after['groups']['recruiter'][2]['submissions']);
+        self::assertSame(3,$after['groups']['recruiter'][3]['submissions']);
+        self::assertSame(2,$after['groups']['recruiter'][3]['converted_placements']);
+        self::assertSame($history,$this->db->getAssoc('SELECT COUNT(*) AS n FROM candidate_joborder_status_history')['n']);
+    }
+
+    public function testConversionNamesFollowReadableJobMetadataWithoutGlobalUserEnumeration(): void
+    {
+        $this->conversionRecruiter(2,'Retained','Recruiter',0);
+        $this->conversionRecruiter(3,'Secret','Recruiter');
+        $this->conversionRecruiter(4,'No contributing','Vacancies');
+        $p=$this->outcomePair();
+        $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+        $this->db->query("INSERT INTO joborder (title,recruiter,is_admin_hidden,desk_id) VALUES ('Hidden',3,1,3)");
+        $hidden=(int) $this->db->getLastInsertID();
+        $hp=$this->outcomePair('Hidden vacancy candidate',$hidden);
+        $this->outcomeEvent($hp,400,'2024-02-01 12:00:00');
+        $this->overrides['users.show']=0; // Job Orders already permit their recruiter name without User administration.
+        $r=$this->conversion();
+        self::assertSame(array(2=>'Retained Recruiter'),$r['choices']['recruiter']);
+        self::assertSame(1,$r['totals']['submissions']);
+        self::assertArrayNotHasKey(3,$r['choices']['desk']);
+        $this->db->query("UPDATE joborder SET recruiter=99999 WHERE joborder_id=$this->job");
+        $r=$this->conversion();
+        self::assertSame(array(0=>'Unassigned'),$r['choices']['recruiter']);
+        self::assertSame(1,$r['groups']['recruiter'][0]['submissions']);
+        $this->db->query("UPDATE joborder SET recruiter=NULL WHERE joborder_id=$this->job");
+        self::assertSame(1,$this->conversion(array('recruiter'=>'0'))['totals']['submissions']);
+        $this->db->query('UPDATE candidate SET is_admin_hidden=1 WHERE candidate_id='.$p[0]);
+        $r=$this->conversion();
+        self::assertSame(0,$r['totals']['submissions']);
+        self::assertSame(array(),$r['choices']['recruiter']);
+        $this->overrides['joborders.show']=0;
+        self::assertFalse($this->conversion()['available']);
+    }
+
+    public function testConversionRecruiterComparisonPagingAndTemplateRemainExact(): void
+    {
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        for ($i=2;$i<=13;++$i)
+        {
+            $this->conversionRecruiter($i,'Recruiter',sprintf('%02d',$i));
+            $this->db->query("INSERT INTO joborder (title,recruiter,desk_id,status) VALUES ('Recruiter comparison',$i,1,'Full')");
+            $job=(int) $this->db->getLastInsertID();
+            $p=$this->outcomePair('Comparison candidate',$job);
+            $this->outcomeEvent($p,400,'2024-02-01 12:00:00');
+            $this->outcomeEvent($p,800,'2024-02-02 12:00:00');
+        }
+        foreach (array('1'=>10,'2'=>2) as $page=>$count)
+        {
+            $report=$this->report(array('view'=>'conversion','range'=>'custom','start'=>'2024-02-01','end'=>'2024-02-29','comparisonPage'=>(string) $page));
+            $t=new \Template();$t->assign('operations',$report);
+            ob_start();
+            try { $t->display('modules/reports/Operations.tpl');$html=ob_get_contents(); }
+            finally { ob_end_clean(); }
+            self::assertSame(1,substr_count($html,'Recruiter comparisons are based on the recruiter currently assigned to each vacancy.'));
+            self::assertStringContainsString('100.0% (1 of 1)',$html);
+            self::assertStringContainsString($page===1?'Next comparisons':'Previous comparisons',$html);
+            preg_match('~id="conversion-recruiter".*?<script type="application/json" class="oc-chart-data">(.*?)</script>~s',$html,$m);
+            $chart=json_decode($m[1],true);
+            self::assertCount($count,$chart['labels']);
+            self::assertSame(array_fill(0,$count,1),$chart['datasets'][3]['data']);
+            self::assertSame(12,$report['conversion']['totals']['submissions']);
+        }
+    }
+
+
 }

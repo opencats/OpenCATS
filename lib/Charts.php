@@ -145,6 +145,32 @@ class Charts
         return $chart;
     }
 
+    /** R03 charts use the same completed submission population as their rate tables. */
+    public static function candidateConversion($rows, $trend = false)
+    {
+        $rows = array_values($rows);
+        $chart = self::comparison($trend ? 'Recruitment progress by submission month' : 'Conversions within 90 days',
+            array_column($rows,'name'),array(),$trend ?
+            'By submission month, including recent progress. Empty months remain visible; the first and last months may be incomplete.' :
+            'Counts from submissions with a full 90 days of follow-up. Rates and sample sizes appear in the accompanying table.');
+        $chart['horizontal'] = !$trend;
+        $chart['compact'] = !$trend;
+        if ($trend)
+        {
+            $chart['type'] = 'line';
+            $chart['labelRotation'] = 60;
+        }
+        $chart['datasets'] = array();
+        foreach (array('submissions'=>array('Submitted','#2e8b57'),'interviews'=>array('Interviews','#0d6efd'),
+            'offers'=>array('Offers','#36454f'),'placements'=>array('Placements','#765aa7')) as $key=>$definition)
+        {
+            $column = $trend ? $key : ($key === 'submissions' ? 'eligible' : 'converted_'.$key);
+            $chart['datasets'][] = array('label'=>!$trend && $key==='submissions' ? 'Full 90 days' : $definition[0],'data'=>array_map(fn($row)=>(int) $row[$column],$rows),
+                'backgroundColor'=>$definition[1],'borderColor'=>$definition[1],'tension'=>0,'fill'=>false);
+        }
+        return $chart;
+    }
+
     public static function render($id, $chart, $existingTable = false)
     {
         $escape = array('Template', 'escapeHtml');

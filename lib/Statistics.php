@@ -37,19 +37,21 @@ class Statistics
     {
         $filters = array('range' => 'month', 'start' => '', 'end' => '', 'recruiter' => 'all',
             'desk' => 'all', 'view' => 'overview', 'page' => '1', 'comparisonPage' => '1',
-            'milestone'=>'submissions', 'outcomeSort'=>'date', 'outcomeDirection'=>'desc');
+            'progress'=>'all', 'milestone'=>'submissions', 'outcomeSort'=>'date', 'outcomeDirection'=>'desc');
         foreach ($filters as $key => $default)
         {
             if (isset($input[$key]) && !is_string($input[$key])) throw new InvalidArgumentException('Invalid reporting filter.');
             if (isset($input[$key])) $filters[$key] = $input[$key];
         }
         if (!in_array($filters['range'], array('week','month','quarter','custom'), true) ||
-            !in_array($filters['view'], array('overview','activity','jobs','tasks','warnings','outcomes'), true))
+            !in_array($filters['view'], array('overview','activity','jobs','tasks','warnings','outcomes','conversion'), true))
             throw new InvalidArgumentException('Invalid reporting selection.');
         if (!in_array($filters['milestone'], array('submissions','interviews','offers','placements'), true) ||
             !in_array($filters['outcomeSort'], array('date','candidate','job','repeats'), true) ||
             !in_array($filters['outcomeDirection'], array('asc','desc'), true))
             throw new InvalidArgumentException('Invalid outcome selection.');
+        if (!in_array($filters['progress'],array('all','eligible','progressing','interviews','offers','placements','late'),true))
+            throw new InvalidArgumentException('Invalid conversion selection.');
         foreach (array('recruiter','desk','page','comparisonPage') as $field)
             if (!(in_array($field, array('recruiter','desk'), true) && $filters[$field] === 'all') &&
                 (!preg_match('/^(0|[1-9][0-9]*)$/D', $filters[$field]) || strlen($filters[$field]) > 10 || $filters[$field] > 2147483647))
@@ -107,6 +109,11 @@ class Statistics
             throw new RuntimeException('Reports unavailable.');
         $actor = $this->_db->getAssoc('SELECT access_level FROM user WHERE user_id = ' . (int) $_SESSION['CATS']->getUserID());
         if (!$actor || $actor['access_level'] <= ACCESS_LEVEL_DISABLED) throw new RuntimeException('Reports unavailable.');
+        if ($filters['view'] === 'conversion')
+        {
+            $conversion = $this->getCandidateConversion($filters);
+            return array('filters'=>$filters,'choices'=>$conversion['choices'],'conversion'=>$conversion);
+        }
         if ($filters['view'] === 'outcomes')
         {
             $outcomes = $this->getRecruitmentOutcomes($filters);
@@ -327,6 +334,89 @@ class Statistics
             'trend'=>$trend, 'comparison'=>$comparison, 'oversight'=>$oversight, 'dispositions'=>array_map('count',$dispositions),
             'reviewActions'=>$oversight ? $reviewActions : null, 'repeatedReviews'=>$oversight ? $repeatedReviews : null, 'jobsAtRisk'=>count($warningJobs),
             'outcomes'=>$filters['view']==='overview' ? $this->getRecruitmentOutcomes($filters) : null);
+    }
+
+    /** R03: matched submission population, fixed 90-day window, one request cutoff. */
+    private function getCandidateConversion($filters)
+    {
+        $available = $_SESSION['CATS']->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
+            $_SESSION['CATS']->getAccessLevel('joborders.show') >= ACCESS_LEVEL_READ;
+        $cutoff = date('Y-m-d H:i:s');
+        $empty = array('submissions'=>0,'eligible'=>0,'progressing'=>0,'interviews'=>0,'offers'=>0,'placements'=>0,
+            'converted_interviews'=>0,'converted_offers'=>0,'converted_placements'=>0,
+            'late_interviews'=>0,'late_offers'=>0,'late_placements'=>0,'undated'=>0);
+        $totals = $empty;
+        $groups = array('recruiter'=>array(),'desk'=>array());
+        $choices = array('recruiter'=>array(),'desk'=>array());
+        $deskNames = array_column((new Desks())->getAll(true),'name','deskID');
+        $deskNames[0] = 'Unassigned';
+        $months = array();
+        for ($month=(new DateTimeImmutable($filters['start']))->modify('first day of this month');
+            $month->format('Y-m-d') <= $filters['end']; $month=$month->modify('+1 month'))
+            $months[$month->format('Y-m')] = $empty + array('name'=>$month->format('Y-m'));
+        $details = array(); $lastPage = array(); $detailCount = 0;
+        $pageStart = ((int) $filters['page'] - 1) * 25;
+        if ($available) foreach ((new Pipelines())->getConversionRows($filters['start'],$filters['end'],$cutoff) as $row)
+        {
+            $desk = (int) $row['desk'];
+            $recruiter = (int) $row['recruiter'];
+            $choices['desk'][$desk] = $deskNames[$desk] ?? ('Former Desk #' . $desk);
+            $choices['recruiter'][$recruiter] = $recruiter === 0 ? 'Unassigned' :
+                (trim($row['recruiterFullName']) ?: 'Recruiter #' . $recruiter);
+            if (($filters['desk'] !== 'all' && (int) $filters['desk'] !== $desk) ||
+                ($filters['recruiter'] !== 'all' && (int) $filters['recruiter'] !== $recruiter)) continue;
+            $counts = $empty;
+            $row['deskName'] = $choices['desk'][$desk];
+            $row['eligible'] = (bool) $row['eligible'];
+            $counts['undated'] = (int) $row['undated'];
+            if (!$counts['undated'])
+            {
+                $counts['submissions'] = 1;
+                $counts['eligible'] = (int) $row['eligible'];
+                $counts['progressing'] = (int) !$row['eligible'];
+                $deadline = $row['deadline'];
+                foreach (array('interviews','offers','placements') as $key)
+                {
+                    $counts[$key] = (int) ($row[$key] !== null && $row[$key] <= $deadline);
+                    $counts['converted_'.$key] = $row['eligible'] ? $counts[$key] : 0;
+                    $counts['late_'.$key] = (int) ($row[$key] !== null && $row[$key] > $deadline);
+                    $row['late_'.$key] = $counts['late_'.$key];
+                }
+                $month = substr($row['sourceDate'],0,7);
+                if (!isset($months[$month])) $months[$month] = $empty + array('name'=>$month);
+                foreach ($counts as $key=>$value) $months[$month][$key] += $value;
+            }
+            foreach ($counts as $key=>$value) $totals[$key] += $value;
+            foreach (array('recruiter'=>$recruiter,'desk'=>$desk) as $dimension=>$id)
+            {
+                if (!isset($groups[$dimension][$id])) $groups[$dimension][$id] = $empty + array('name'=>$choices[$dimension][$id]);
+                foreach ($counts as $key=>$value) $groups[$dimension][$id][$key] += $value;
+            }
+            $selection = $filters['progress'];
+            $matches = !$counts['undated'] && match ($selection) {
+                'all' => true, 'eligible' => $row['eligible'], 'progressing' => !$row['eligible'],
+                'interviews','offers','placements' => $counts['converted_'.$selection] > 0,
+                'late' => $counts['late_interviews'] + $counts['late_offers'] + $counts['late_placements'] > 0
+            };
+            if (!$matches) continue;
+            if ($detailCount % 25 === 0) $lastPage = array();
+            $lastPage[] = $row;
+            if ($detailCount >= $pageStart && count($details) < 25) $details[] = $row;
+            ++$detailCount;
+        }
+        foreach (array('recruiter','desk') as $dimension)
+        {
+            asort($choices[$dimension]);
+            uasort($groups[$dimension],fn($a,$b)=>strcmp($a['name'],$b['name']));
+            if ($filters[$dimension] !== 'all' && !isset($choices[$dimension][(int) $filters[$dimension]]))
+                throw new InvalidArgumentException('Conversion scope unavailable.');
+        }
+        $pager = new Pager($detailCount,25,(int) $filters['page']);
+        if ($detailCount && !$details) $details = $lastPage;
+        ksort($months);
+        return array('available'=>$available,'cutoff'=>$cutoff,'totals'=>$totals,'groups'=>$groups,
+            'choices'=>$choices,'months'=>array_values($months),'details'=>$details,'pager'=>$pager,
+            'timeZoneOffset'=>(float) $_SESSION['CATS']->getTimeZoneOffset());
     }
 
     /** R02: period-distinct recorded attainments, never inferred recruiter credit or conversion. */

@@ -40,7 +40,7 @@
                         scales: {
                             [horizontal ? 'x' : 'y']: {beginAtZero: true, stacked: data.stacked === true, ticks: {precision: 0}},
                             [horizontal ? 'y' : 'x']: {stacked: data.stacked === true, grid: {display: false}, ticks: {
-                                autoSkip: false, maxRotation: 0,
+                                autoSkip: false, maxRotation: data.labelRotation || 0,
                                 callback: function (value) {
                                     const label = String(this.getLabelForValue(value));
                                     // Wrap long categories instead of truncating business labels.

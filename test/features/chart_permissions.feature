@@ -18,3 +18,14 @@ Feature: Migrated charts retain containing-page permissions
       | ADMIN       | index.php?m=reports&a=generateEEOReportPreview&period=all&status=all               |        |
       | DISABLED    | index.php?m=reports&a=generateJobOrderReportPDF&dataSet=9,7,3,1                    | not    |
       | READONLY    | index.php?m=reports&a=generateJobOrderReportPDF&dataSet=9,7,3,1                    |        |
+
+  @reports_conversion
+  Scenario Outline: Candidate conversion retains Reports permissions
+    Given I am logged in with <accessLevel> access level
+    When I do GET request on url "index.php?m=reports&view=conversion"
+    Then I should <denied> have permission
+    Examples:
+      | accessLevel | denied |
+      | DISABLED    | not    |
+      | READONLY    |        |
+      | ADMIN       |        |

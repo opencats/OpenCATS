@@ -798,6 +798,74 @@ class Pipelines
         } while (!$paged && count($rows) === 200);
     }
 
+    /** R03: first-ever submission and subsequent recorded outcomes, in bounded batches.
+     * No current-status, owner, adder or Activity inference. Unknown submission dates
+     * cannot be assigned to a period and are returned separately for explicit exclusion.
+     * Current recruiter names follow JobOrders::get(), not historical milestone actors.
+     */
+    public function getConversionRows($start, $end, $cutoff)
+    {
+        foreach (array($start, $end) as $date)
+            if (!is_string($date) || !DateUtility::isValidDatabaseDateTime($date . ' 00:00:00'))
+                throw new InvalidArgumentException('Invalid conversion period.');
+        if ($start > $end || DateUtility::getCalendarDaysBetween($start, $end) > 366 ||
+            !is_string($cutoff) || !DateUtility::isValidDatabaseDateTime($cutoff))
+            throw new InvalidArgumentException('Invalid conversion period.');
+        if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() || $_SESSION['CATS']->getUserID() <= 0) return;
+        foreach (array('reports.show','candidates.show','joborders.show') as $action)
+            if ($_SESSION['CATS']->getAccessLevel($action) < ACCESS_LEVEL_READ) return;
+        $offset = (int) ((float) $_SESSION['CATS']->getTimeZoneOffset() * 3600);
+        $from = $this->_db->makeQueryString(date('Y-m-d H:i:s', strtotime($start . ' 00:00:00') - $offset));
+        $until = $this->_db->makeQueryString(date('Y-m-d H:i:s', strtotime($end . ' 00:00:00 +1 day') - $offset));
+        $asOf = $this->_db->makeQueryString($cutoff);
+        $visibility = '';
+        if ($_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA)
+            $visibility .= ' AND COALESCE(c.is_admin_hidden,0) <> 1';
+        if ($_SESSION['CATS']->getAccessLevel('joborders.hidden') < ACCESS_LEVEL_SA)
+            $visibility .= ' AND COALESCE(j.is_admin_hidden,0) <> 1';
+        $after = array(0,0);
+        do
+        {
+            $sql = "SELECT s.candidate_id AS candidateID,s.joborder_id AS jobID,s.submitted,s.undated,
+                DATE_ADD(s.submitted,INTERVAL 90 DAY) AS deadline,
+                CONCAT_WS(' ',c.first_name,c.last_name) AS title,j.title AS jobTitle,COALESCE(j.desk_id,0) AS desk,
+                COALESCE(recruiter_user.user_id,0) AS recruiter,
+                CONCAT_WS(' ',recruiter_user.first_name,recruiter_user.last_name) AS recruiterFullName,
+                DATE_ADD(s.submitted,INTERVAL 90 DAY) <= $asOf AS eligible,
+                DATE(DATE_ADD(s.submitted,INTERVAL $offset SECOND)) AS sourceDate";
+            foreach (array('interviews'=>500,'offers'=>600,'placements'=>800) as $key=>$stage)
+            {
+                $sql .= ", MIN(CASE WHEN h.status_to=$stage THEN h.date END) AS $key";
+            }
+            $sql .= " FROM (
+                SELECT candidate_id,joborder_id,MIN(date) AS submitted,
+                    MAX(CASE WHEN date IS NULL OR date <= '1000-01-01 00:00:00' THEN 1 ELSE 0 END) AS undated
+                FROM candidate_joborder_status_history
+                WHERE status_to=400
+                    AND (candidate_id,joborder_id) > (" . implode(',', $after) . ")
+                GROUP BY candidate_id,joborder_id
+                HAVING (submitted >= $from AND submitted < $until AND submitted <= $asOf) OR undated=1
+                ) s
+                INNER JOIN candidate c ON c.candidate_id=s.candidate_id
+                INNER JOIN joborder j ON j.joborder_id=s.joborder_id
+                LEFT JOIN user recruiter_user ON recruiter_user.user_id=j.recruiter
+                LEFT JOIN candidate_joborder_status_history h ON h.candidate_id=s.candidate_id AND h.joborder_id=s.joborder_id
+                    AND h.status_to IN (500,600,800)
+                    AND h.date >= s.submitted AND h.date > '1000-01-01 00:00:00' AND h.date <= $asOf
+                WHERE EXISTS (SELECT 1 FROM candidate_joborder p WHERE p.candidate_id=s.candidate_id AND p.joborder_id=s.joborder_id)
+                $visibility
+                GROUP BY s.candidate_id,s.joborder_id,s.submitted,s.undated,c.first_name,c.last_name,j.title,j.desk_id,
+                    recruiter_user.user_id,recruiter_user.first_name,recruiter_user.last_name
+                ORDER BY s.candidate_id,s.joborder_id LIMIT 200";
+            $rows = $this->_db->getAllAssoc($sql);
+            foreach ($rows as $row)
+            {
+                $after = array((int) $row['candidateID'],(int) $row['jobID']);
+                yield $row;
+            }
+        } while (count($rows) === 200);
+    }
+
     /** Batch form of canAccess for bounded model collections; no cached permissions. */
     public function getAccessMap($ids)
     {

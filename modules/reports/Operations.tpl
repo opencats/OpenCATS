@@ -71,13 +71,18 @@ $rowCue = function ($row) use ($f) {
 <section aria-labelledby="operations-title" class="reports-operations mb-3">
 <header class="oc-page-header mb-2">
     <h1 id="operations-title" class="h4 fw-semibold mb-1">Recruitment Operations</h1>
+    <?php if ($f['view']==='conversion'): ?>
+    <p class="small mb-0">Submission dates and subsequent recruitment progress for candidates and vacancies you can access.</p>
+    <?php else: ?>
     <p class="small text-body-secondary mb-1"><?php echo $e($f['view']==='outcomes' ? 'Recorded event actors: Unknown' : ($f['recruiter'] === 'all' ? 'All recruiters you can report on' : $op['choices']['recruiter'][(int) $f['recruiter']])); ?> · <?php echo $e($f['desk'] === 'all' ? 'All job desks you can report on' : $op['choices']['desk'][(int) $f['desk']]); ?>.</p>
     <p class="small mb-0">Recorded events cover <?php echo $e($f['start'] . ' to ' . $f['end']); ?>. Workload and follow-up figures are current as of <?php echo $e(DateUtility::getAdjustedDate('Y-m-d')); ?>.</p>
     <p class="small mb-0"><strong>Coverage:</strong> jobs and tasks you can access; client-relationship follow-up covers your eligible accounts only, not all company accounts.</p>
+    <?php endif; ?>
 </header>
 <form method="get" action="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>" class="card card-body p-2 mb-2">
     <input type="hidden" name="m" value="reports"><input type="hidden" name="a" value="reports">
     <input type="hidden" name="view" value="<?php echo Template::escapeAttr($f['view']); ?>">
+    <?php if ($f['view']==='conversion'): ?><input type="hidden" name="progress" value="<?php echo Template::escapeAttr($f['progress']); ?>"><?php endif; ?>
     <?php if ($f['view']==='outcomes'): foreach (array('milestone','outcomeSort','outcomeDirection') as $key): ?>
     <input type="hidden" name="<?php echo $key; ?>" value="<?php echo Template::escapeAttr($f[$key]); ?>">
     <?php endforeach; endif; ?>
@@ -96,11 +101,11 @@ $rowCue = function ($row) use ($f) {
     </div>
 </form>
 <nav class="d-flex flex-wrap gap-2 mb-2" aria-label="Operational reports">
-<?php foreach (array('overview'=>'Overview','activity'=>'Activity & Engagement','jobs'=>'Desk Workload','tasks'=>'Follow-up & Candidate Care','warnings'=>'Warnings & Follow-up','outcomes'=>'Recruitment Progress & Outcomes') as $view=>$label): ?>
-<a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url(array('view'=>$view,'page'=>'1','recruiter'=>$view==='outcomes' || $f['view']==='outcomes' ? 'all' : $f['recruiter'],'desk'=>$view==='outcomes' || $f['view']==='outcomes' ? 'all' : $f['desk']))); ?>"><?php echo $label; ?></a>
+<?php foreach (array('overview'=>'Overview','activity'=>'Activity & Engagement','jobs'=>'Desk Workload','tasks'=>'Follow-up & Candidate Care','warnings'=>'Warnings & Follow-up','outcomes'=>'Recruitment Progress & Outcomes','conversion'=>'Candidate Progress & Conversion') as $view=>$label): ?>
+<a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url(array('view'=>$view,'page'=>'1','recruiter'=>in_array($view,array('outcomes','conversion'),true) || in_array($f['view'],array('outcomes','conversion'),true) ? 'all' : $f['recruiter'],'desk'=>in_array($view,array('outcomes','conversion'),true) || in_array($f['view'],array('outcomes','conversion'),true) ? 'all' : $f['desk']))); ?>"><?php echo $label; ?></a>
 <?php endforeach; ?>
 </nav>
-<?php if ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
+<?php if ($f['view']==='conversion'): include __DIR__ . '/Conversion.tpl'; elseif ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
 <div class="row g-2 mb-2">
 <?php foreach (array('activity'=>'Recorded activity','tasks'=>'Outstanding tasks','jobs'=>'Active Job Orders','warnings'=>'Records needing attention') as $key=>$label): ?>
 <div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body py-2 px-3"><div class="small"><?php echo $label; ?></div><div class="h4 mb-0"><?php if ($op['available'][$key]): ?><a href="<?php echo Template::escapeAttr($url(array('view'=>$key,'page'=>'1'))); ?>"><?php echo $value($key); ?></a><?php else: ?>N/A<?php endif; ?></div>

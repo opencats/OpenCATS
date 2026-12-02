@@ -38,7 +38,7 @@ async function verifyPresentation() {
     for (const label of ['Recorded activity','Outstanding tasks','Current job orders','Records needing attention']) assert.ok(state.summary.some(text=>text.includes(label)));
     assert.deepEqual(state.dates,[state.range==='custom',state.range==='custom']);
     assert.equal(state.about,false);
-    assert.deepEqual(state.tabs,['Overview','Activity & Engagement','Desk Workload','Follow-up & Candidate Care','Warnings & Follow-up','Recruitment Progress & Outcomes']);
+    assert.deepEqual(state.tabs,['Overview','Activity & Engagement','Desk Workload','Follow-up & Candidate Care','Warnings & Follow-up','Recruitment Progress & Outcomes','Candidate Progress & Conversion']);
     assert.ok(state.text.includes('your eligible accounts only, not all company accounts'));
     assert.ok(state.text.includes('must not be added together'));
 }

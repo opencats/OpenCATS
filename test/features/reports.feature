@@ -99,3 +99,13 @@ Feature: Reports presentation and existing output workflows
     When I press "Reset"
     Then the "notes" field should contain ""
     And the "jobOrderName" field should contain "OpenCATS Tester"
+
+  @reports_conversion
+  Scenario: Candidate progress uses business labels and explicit empty rates
+    When I am on "/index.php?m=reports&view=conversion&range=custom&start=1901-01-01&end=1901-01-31"
+    Then I should see "Candidate Progress & Conversion"
+    And I should see "Candidates submitted"
+    And I should see "N/A (0 completed periods)"
+    And I should see "No submissions match this selection."
+    And I should see "Existing & Specialist Reports"
+    And I should not see "Event actor"
