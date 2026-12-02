@@ -25,6 +25,12 @@ include_once(LEGACY_ROOT . '/lib/ExtraFields.php');
 
 class ListsUI extends UserInterface
 {
+    private const STATIC_LIST_GRIDS = array(
+        DATA_ITEM_CANDIDATE => 'candidates:candidatesSavedListByViewDataGrid',
+        DATA_ITEM_COMPANY => 'companies:companiesSavedListByViewDataGrid',
+        DATA_ITEM_CONTACT => 'contacts:contactSavedListByViewDataGrid',
+        DATA_ITEM_JOBORDER => 'joborders:joborderSavedListByViewDataGrid'
+    );
 
     public function __construct()
     {
@@ -152,28 +158,9 @@ class ListsUI extends UserInterface
 
         $listRS = $savedLists->get($savedListID);
 
-        if ($listRS['isDynamic'] == 0)
+        if ($listRS['isDynamic'] == 0 && isset(self::STATIC_LIST_GRIDS[$listRS['dataItemType']]))
         {
-            // Handle each kind of static list here:
-
-            switch($listRS['dataItemType'])
-            {
-                case DATA_ITEM_CANDIDATE:
-                    $dataGridInstance = 'candidates:candidatesSavedListByViewDataGrid';
-                    break;
-
-                case DATA_ITEM_COMPANY:
-                    $dataGridInstance = 'companies:companiesSavedListByViewDataGrid';
-                    break;
-
-                case DATA_ITEM_CONTACT:
-                    $dataGridInstance = 'contacts:contactSavedListByViewDataGrid';
-                    break;
-
-                case DATA_ITEM_JOBORDER:
-                    $dataGridInstance = 'joborders:joborderSavedListByViewDataGrid';
-                    break;
-            }
+            $dataGridInstance = self::STATIC_LIST_GRIDS[$listRS['dataItemType']];
         }
 
         $dataGridProperties = DataGrid::getRecentParamaters($dataGridInstance, $savedListID);
@@ -303,6 +290,35 @@ class ListsUI extends UserInterface
             return;
         }
 
+        $dataItemType = $_POST['dataItemType'];
+
+        if (!$this->isRequiredIDValid('savedListID', $_POST))
+        {
+            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid saved list ID.');
+            return;
+        }
+
+        $savedListID = $_POST['savedListID'];
+
+        $savedLists = new SavedLists();
+        $list = $savedLists->get($savedListID);
+        if (!$list || (int) $list['dataItemType'] !== (int) $dataItemType ||
+            $list['isDynamic'] === null || (int) $list['isDynamic'] !== 0)
+        {
+            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid saved list.');
+            return;
+        }
+
+        $gridInstance = self::STATIC_LIST_GRIDS[$dataItemType] ?? null;
+        if ($gridInstance === null || !in_array($_REQUEST['i'] ?? null, array(
+            $gridInstance . ':' . json_encode($savedListID),
+            $gridInstance . ':' . (int) $savedListID
+        ), true))
+        {
+            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid saved list grid.');
+            return;
+        }
+
         $dataGrid = DataGrid::getFromRequest();
 
         $dataItemIDArray = $dataGrid->getExportIDs();
@@ -317,36 +333,7 @@ class ListsUI extends UserInterface
             }
         }
 
-        $dataItemType = $_POST['dataItemType'];
-
-        $dataItemDesc = TemplateUtility::getDataItemTypeDescription($dataItemType);
-
-        if (!$this->isRequiredIDValid('savedListID', $_POST))
-        {
-            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid saved list ID.');
-            return;
-        }
-
-        $savedListID = $_POST['savedListID'];
-
-        /* Remove the items */
-        $savedLists = new SavedLists();
-
-        $dataItemIDArrayTemp = array();
-        foreach ($dataItemIDArray as $dataItemID)
-        {
-            $dataItemIDArrayTemp[] = $dataItemID;
-            /* Because its too slow adding 1 item at a time, we do it in spurts of 200 items. */
-            if (count($dataItemIDArrayTemp) > 200)
-            {
-                $savedLists->removeEntryMany($savedListID, $dataItemIDArrayTemp);
-                $dataItemIDArrayTemp = array();
-            }
-        }
-        if (count($dataItemIDArrayTemp) > 0)
-        {
-            $savedLists->removeEntryMany($savedListID, $dataItemIDArrayTemp);
-        }
+        $savedLists->removeEntryMany($savedListID, $dataItemType, $dataItemIDArray);
 
         /* Redirect to the saved list page we were on. */
         /* FIXME: What if we are on the last page? */

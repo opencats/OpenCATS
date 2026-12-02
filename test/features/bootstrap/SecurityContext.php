@@ -138,6 +138,19 @@ class SecurityContext extends MinkContext implements Context, SnippetAcceptingCo
     }
 
     /**
+     * @When I submit a valid saved-list addition
+     */
+    public function submitSavedListAddition()
+    {
+        $this->iDoPOSTRequest('ajax.php', array(
+            'f' => 'lists:addToLists',
+            'listsToAdd' => '60001,',
+            'itemsToAdd' => '20000',
+            'dataItemType' => '100'
+        ));
+    }
+
+    /**
      * @When I do :type request on url :url
      */
     public function whenIDoRequestOnUrl($type, $url)

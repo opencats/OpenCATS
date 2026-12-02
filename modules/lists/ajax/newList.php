@@ -31,7 +31,8 @@ if ($_SESSION['CATS']->getAccessLevel('lists') < ACCESS_LEVEL_EDIT)
     die();
 }
 
-if (!isset($_POST['dataItemType']) || !ctype_digit((string) $_POST['dataItemType']))
+if (!is_string($_POST['dataItemType'] ?? null) || !ctype_digit($_POST['dataItemType']) ||
+    !isset(SavedLists::ITEM_TABLES[(int) $_POST['dataItemType']]))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid saved list type.');
     die();

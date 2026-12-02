@@ -1479,3 +1479,16 @@ Scenario Outline: Reports module actions
   #When I do GET request "index.php?m=settings&a=ajax_wizardWebsite"
   #And the response should <FWebsite> contain "You don't have permission"
  
+
+
+@lists @actions @savedListMembership
+Scenario: A read-only user cannot add saved-list memberships
+  Given I am logged in with READONLY access level
+  When I submit a valid saved-list addition
+  Then the response should  contain "You do not have permission to access the requested resource."
+
+@lists @actions @savedListMembership
+Scenario: An editor can submit a valid saved-list addition
+  Given I am logged in with EDIT access level
+  When I submit a valid saved-list addition
+  Then the response should  contain "<response>success</response>"

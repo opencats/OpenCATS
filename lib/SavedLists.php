@@ -16,6 +16,13 @@
  */
 class SavedLists
 {
+    public const ITEM_TABLES = array(
+        DATA_ITEM_CANDIDATE => 'candidate',
+        DATA_ITEM_COMPANY => 'company',
+        DATA_ITEM_CONTACT => 'contact',
+        DATA_ITEM_JOBORDER => 'joborder'
+    );
+
     private $_db;
 
 
@@ -47,7 +54,7 @@ class SavedLists
                 saved_list
             WHERE
                 saved_list_id = %s",
-            $savedListID
+            $this->_db->makeQueryInteger($savedListID)
         );
 
         return $this->_db->getAssoc($sql);
@@ -326,76 +333,156 @@ class SavedLists
         }
     }
     
-    /*
-     * TODO: Document Me!
-     */ 
-    function addEntryMany($savedListID, $dataItemType, $dataItemIDs)
+    /**
+     * Adds records to static lists of the same type after validating the entire batch.
+     */
+    public function addEntryMany($savedListIDs, $dataItemType, $dataItemIDs)
     {
-        $sql = sprintf(
-            "SELECT
-                saved_list_id AS savedListID
-            FROM
-                saved_list_entry
-            WHERE
-                saved_list_id = %s
-            AND
-                data_item_id IN (%s)",
-            $savedListID,
-            implode(',', $dataItemIDs)
-        );
-
-        $rs = $this->_db->getAssoc($sql);
-
-        if (isset($rs['savedListID']))
+        if ((!is_int($dataItemType) && !is_string($dataItemType)) ||
+            !ctype_digit((string) $dataItemType) || !isset(self::ITEM_TABLES[(int) $dataItemType]))
         {
-            return;
+            return false;
         }
 
-        $valuesArray = array();
-        foreach ($dataItemIDs as $dataItemID)
+        $dataItemType = (int) $dataItemType;
+        $table = self::ITEM_TABLES[$dataItemType];
+        $module = $dataItemType === DATA_ITEM_COMPANY ? 'companies' : $table . 's';
+        $session = $_SESSION['CATS'];
+
+        if ($session->getAccessLevel('lists') < ACCESS_LEVEL_EDIT ||
+            $session->getAccessLevel($module . '.show') < ACCESS_LEVEL_READ)
         {
-            $valuesArray[] = '(' . $this->_db->makeQueryInteger($savedListID) . ',' .
-                                  $this->_db->makeQueryInteger($dataItemType) . ',' .
-                                  $this->_db->makeQueryInteger($dataItemID) . ',' .
-                                  'NOW())';
+            return false;
         }
 
-        $sql = sprintf(
-            "INSERT INTO saved_list_entry (
-                saved_list_id,
-                data_item_type,
-                data_item_id,
-                date_created
-            )
-            VALUES %s",
-            implode(',', $valuesArray)
-        );
-        $this->_db->query($sql);
-        
-        $this->updateSavedListItemCountAndTimeStamp($savedListID);
+        $savedListIDs = (array) $savedListIDs;
+        if (!$savedListIDs || !$dataItemIDs)
+        {
+            return false;
+        }
+
+        foreach (array_merge($savedListIDs, $dataItemIDs) as $id)
+        {
+            if ((!is_int($id) && !is_string($id)) || !ctype_digit((string) $id) ||
+                (int) $id <= 0 || (int) $id > 2147483647)
+            {
+                return false;
+            }
+        }
+
+        $savedListIDs = array_unique(array_map('intval', $savedListIDs));
+        $dataItemIDs = array_unique(array_map('intval', $dataItemIDs));
+        $listIDs = implode(',', $savedListIDs);
+        $itemIDs = implode(',', $dataItemIDs);
+        $itemIDColumn = $table . '_id';
+        $hasHiddenRecords = $dataItemType === DATA_ITEM_CANDIDATE || $dataItemType === DATA_ITEM_JOBORDER;
+        $hiddenColumn = $hasHiddenRecords ? ', is_admin_hidden AS isAdminHidden' : '';
+
+        if (!$this->_db->beginTransaction())
+        {
+            return false;
+        }
+
+        try
+        {
+            $lists = $this->_db->getAllAssoc(
+                "SELECT saved_list_id FROM saved_list
+                 WHERE saved_list_id IN ($listIDs)
+                 AND data_item_type = $dataItemType AND is_dynamic = 0
+                 FOR UPDATE"
+            );
+            if (count($lists) !== count($savedListIDs))
+            {
+                return false;
+            }
+
+            $records = $this->_db->getAllAssoc(
+                "SELECT $itemIDColumn$hiddenColumn FROM $table
+                 WHERE $itemIDColumn IN ($itemIDs) FOR UPDATE"
+            );
+            if (count($records) !== count($dataItemIDs))
+            {
+                return false;
+            }
+
+            if ($dataItemType === DATA_ITEM_CANDIDATE)
+            {
+                include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
+                foreach ($records as $record)
+                {
+                    if (!CandidateAuthorization::canAccessCandidateRecord($record))
+                    {
+                        return false;
+                    }
+                }
+            }
+            elseif ($dataItemType === DATA_ITEM_JOBORDER && $session->getAccessLevel('joborders.hidden') < ACCESS_LEVEL_SA)
+            {
+                foreach ($records as $record)
+                {
+                    if ($record['isAdminHidden'] == 1)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (!$this->_db->query(
+                "INSERT INTO saved_list_entry (saved_list_id, data_item_type, data_item_id, date_created)
+                 SELECT saved_list.saved_list_id, $dataItemType, item.$itemIDColumn, NOW()
+                 FROM saved_list CROSS JOIN $table AS item
+                 WHERE saved_list.saved_list_id IN ($listIDs)
+                 AND item.$itemIDColumn IN ($itemIDs)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM saved_list_entry
+                     WHERE saved_list_entry.saved_list_id = saved_list.saved_list_id
+                     AND saved_list_entry.data_item_type = $dataItemType
+                     AND saved_list_entry.data_item_id = item.$itemIDColumn
+                 )"
+            ))
+            {
+                return false;
+            }
+
+            foreach ($savedListIDs as $savedListID)
+            {
+                if (!$this->updateSavedListItemCountAndTimeStamp($savedListID))
+                {
+                    return false;
+                }
+            }
+
+            return $this->_db->commitTransaction();
+        }
+        finally
+        {
+            $this->_db->rollbackTransaction();
+        }
     }
-    
-    /*
-     * TODO: Document Me!
-     */ 
-    function removeEntryMany($savedListID, $dataItemIDs)
+
+    public function removeEntryMany($savedListID, $dataItemType, $dataItemIDs)
     {
+        $savedListID = $this->_db->makeQueryInteger($savedListID);
+        $dataItemType = $this->_db->makeQueryInteger($dataItemType);
         $sql = sprintf(
-            "DELETE FROM
-                saved_list_entry
-             WHERE
-                saved_list_id = %s
-             AND
-                data_item_id IN (%s)
-            ",
-            $this->_db->makeQueryInteger($savedListID),
-            implode(',', $dataItemIDs)
+            "DELETE saved_list_entry FROM saved_list_entry
+             INNER JOIN saved_list ON saved_list.saved_list_id = saved_list_entry.saved_list_id
+             WHERE saved_list.saved_list_id = %d
+             AND saved_list.is_dynamic = 0
+             AND saved_list.data_item_type = %d
+             AND saved_list_entry.data_item_type = saved_list.data_item_type
+             AND saved_list_entry.data_item_id IN (%s)",
+            $savedListID,
+            $dataItemType,
+            implode(',', array_map('intval', $dataItemIDs))
         );
-        $this->_db->query($sql);
-        
-        $this->updateSavedListItemCountAndTimeStamp($savedListID);
-    }    
-    
+
+        if ($dataItemIDs && $this->_db->query($sql) && $this->_db->getAffectedRows() > 0)
+        {
+            $this->updateSavedListItemCountAndTimeStamp($savedListID);
+        }
+    }
+
     /*
      * Immediantly regenerates the number of entries count for a static list.
      * Execute this EVERY TIME any change is made to the static list (except for
@@ -404,41 +491,16 @@ class SavedLists
     private function updateSavedListItemCountAndTimeStamp($savedListID)
     {
         $sql = sprintf(
-            "SELECT
-                COUNT(saved_list_entry_id) AS numberOfEntries
-             FROM
-                saved_list_entry
-             WHERE
-                saved_list_id = %s",
-             $savedListID
-        );
-                         
-        $countRS = $this->_db->getAssoc($sql);
-
-        $sql = sprintf(
-            "UPDATE
-                saved_list
-             SET
-                number_entries = %s
-             WHERE
-                saved_list_id = %s",
-            $countRS['numberOfEntries'],
-            $savedListID
-        );
-        
-        $this->_db->query($sql);
-        
-        $sql = sprintf(
-            "UPDATE
-                saved_list
-             SET
-                date_modified = NOW()
-             WHERE
-                saved_list_id = %s",
-            $savedListID
+            "UPDATE saved_list
+             SET number_entries = (
+                 SELECT COUNT(*) FROM saved_list_entry
+                 WHERE saved_list_id = saved_list.saved_list_id
+             ), date_modified = NOW()
+             WHERE saved_list_id = %d",
+            $this->_db->makeQueryInteger($savedListID)
         );
 
-        $this->_db->query($sql);
+        return $this->_db->query($sql);
     }
 
     /**
