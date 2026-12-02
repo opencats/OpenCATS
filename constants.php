@@ -303,6 +303,7 @@ $countries = array(
     'PE' => 'Peru',
     'PL' => 'Poland',
     'PT' => 'Portugal',
+    'PY' => 'Paraguay',
     'RO' => 'Romania',
     'SA' => 'Saudi Arabia',
     'SE' => 'Sweden',
