@@ -101,9 +101,8 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
-                $command = '"'. PDFTOTEXT_PATH . '" -layout ' . $escapedFilename . ' -';
+                $nativeEncoding = 'UTF-8';
+                $command = '"'. PDFTOTEXT_PATH . '" -layout -enc UTF-8 ' . $escapedFilename . ' -';
                 break;
 
             case DOCUMENT_TYPE_HTML:
@@ -142,7 +141,7 @@ class DocumentToText
                 break;
 
             case DOCUMENT_TYPE_ODT:
-                $this->_rawOutput = $this->odt2text($filename);
+                $this->_rawOutput = $this->odt2text($fileName);
                 if ( $this->_rawOutput == null )
                 {
                     return false;
@@ -186,11 +185,13 @@ class DocumentToText
         $this->_rawOutput = implode("\n", $commandResult['output']);
 
         /* Fix encoding issues. */
-        if ($nativeEncoding == 'ISO-8859-1' && function_exists('iconv'))
-        {   
-            $this->_rawOutput = iconv(
-                $nativeEncoding, 'UTF-8', $this->_rawOutput
+        /* Convert only if the converter output is not already a valid UTF-8. */
+        if (!mb_check_encoding($this->_rawOutput, 'UTF-8'))
+        {
+            $this->_rawOutput = mb_convert_encoding(
+                $this->_rawOutput, 'UTF-8', $nativeEncoding
             );
+            $commandResult['output'] = explode("\n", $this->_rawOutput);
         }
 
         /* If command returned non-zero or output is not an array, assume
@@ -400,9 +401,7 @@ class DocumentToText
                         array('<w:br/>', '</w:p>', '<text:line-break', '<text:p'),
                         array("\n<w:br/>", "\n</w:p>", "\n<text:line-break", "\n<text:p"), $raw_text);
                 // Return data without XML formatting tags
-                return mb_convert_encoding(
-                    strip_tags($raw_text_patched), 'UTF-8', 'ISO-8859-1'
-                );
+                return strip_tags($raw_text_patched);
             }
             $zip->close();
         }
