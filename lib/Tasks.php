@@ -490,8 +490,27 @@ class Tasks
         return $this->canRead($record) ? $record : array();
     }
 
+    /** Read Tasks already linked by ID using the same authorization as opening a Task. */
+    public function getByIDs(array $ids)
+    {
+        if (!$ids || !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ)) return array();
+        $ids = array_unique(array_map(fn($id) => self::normalizeID($id, false), $ids));
+        $rows = $this->_db->getAllAssoc($this->selectSQL() . ' WHERE task_id IN (' . implode(',', $ids) . ')');
+        $parentTasks = array();
+        $readable = array();
+        foreach ($rows as $row)
+        {
+            if (in_array((int)$row['dataItemType'], array(DATA_ITEM_COMPANY, DATA_ITEM_CONTACT), true) &&
+                $row['candidateJobOrderID'] === null)
+                $parentTasks[] = $row;
+            elseif ($this->canRead($row))
+                $readable[] = $row;
+        }
+        return array_merge($this->readableBatch($parentTasks), $readable);
+    }
+
     /**
-     * Filters: assignedTo (including NULL), dataItemType + dataItemID, status,
+     * Filters: taskIDs, assignedTo (including NULL), dataItemType + dataItemID, status,
      * priority, purpose, openOnly and relationshipCompanyIDs (Company/current
      * Contact parents). Authorise before returning rows or counts;
      * a future DataGrid must not paginate the unscoped intermediate result.
@@ -504,6 +523,11 @@ class Tasks
         {
             switch ($key)
             {
+                case 'taskIDs':
+                    if (!is_array($value) || !$value) return array();
+                    $ids = array_unique(array_map(fn($id) => self::normalizeID($id, false), $value));
+                    $where[] = 'task_id IN (' . implode(',', $ids) . ')';
+                    break;
                 case 'relationshipCompanyIDs':
                     if (!is_array($value) || !$value)
                         throw new InvalidArgumentException('Supply Company IDs for relationship follow-up.');

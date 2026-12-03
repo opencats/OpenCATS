@@ -20,6 +20,15 @@
         </div>
         <?php else: ?>
         <form name="addJobOrderForm" id="addJobOrderForm" action="<?php echo(CATSUtility::getIndexName()); ?>?m=joborders&amp;a=add" method="post" onsubmit="return checkAddForm(document.addJobOrderForm);" autocomplete="off">
+            <?php if (!empty($this->requirement)): ?>
+            <input type="hidden" name="requirementID" value="<?php echo (int)$this->requirement['requirement_id']; ?>">
+            <input type="hidden" name="revision" value="<?php echo (int)$this->requirement['revision']; ?>">
+            <input type="hidden" name="csrfToken" value="<?php echo Template::escapeAttr($_SESSION['CATS']->getCSRFToken()); ?>">
+            <section class="card mb-2"><div class="card-header">Client instruction</div><div class="card-body">
+            <?php $today = $instructionDate = DateUtility::getAdjustedDate('Y-m-d'); $people = $this->usersRS;
+            include LEGACY_ROOT.'/modules/companies/RequirementCredit.tpl'; ?></div></section>
+            <?php endif; ?>
+
             <input type="hidden" name="postback" id="postback" value="postback">
 
             <section class="card mb-2 oc-joborder-basic-information">
@@ -64,7 +73,7 @@
                             <input class="form-check-input" type="radio" name="typeCompany" id="defaultCompany" onchange="if(document.getElementById('companyName').disabled == false && document.getElementById('companyID').value > 0) {oldCompanyID = document.getElementById('companyID').value; } else if(document.getElementById('companyName').disabled == false) { oldCompanyID = 0; } document.getElementById('companyName').disabled = true; document.getElementById('companyID').value = '<?php echo($this->defaultCompanyID); ?>'; ">&nbsp;<?php echo($this->defaultCompanyRS['name']); ?><br>
                             <?php endif; ?>
 
-                            <script>oldCompanyID = -1; watchCompanyIDChangeJO('<?php echo($this->sessionCookie); ?>');</script>
+                            <?php if (empty($this->requirement)): ?><script>oldCompanyID = -1; watchCompanyIDChangeJO('<?php echo($this->sessionCookie); ?>');</script><?php endif; ?>
                         </div>
 
                         <div class="col-sm-4 col-lg-2 fw-semibold">
@@ -107,7 +116,7 @@
 
                             <?php if ($this->selectedCompanyID !== false): ?>
                             <?php foreach ($this->selectedCompanyContacts as $rowNumber => $contactsData): ?>
-                            <option value="<?php $this->_($contactsData['contactID']) ?>"><?php $this->_($contactsData['lastName']) ?>, <?php $this->_($contactsData['firstName']) ?></option>
+                            <option value="<?php $this->_($contactsData['contactID']) ?>" <?php if (isset($this->requirement['contact_id']) && $this->requirement['contact_id'] == $contactsData['contactID']) echo 'selected'; ?>><?php $this->_($contactsData['lastName']) ?>, <?php $this->_($contactsData['firstName']) ?></option>
                             <?php endforeach; ?>
                             <?php endif; ?>
                             </select>&nbsp;
@@ -277,7 +286,7 @@
                             <label class="form-label small mb-1" for="isSpeculative">Speculative role</label>
                         </div>
                         <div class="col-sm-8 col-lg-4">
-                            <input class="form-check-input" type="checkbox" id="isSpeculative" name="isSpeculative" value="1">
+                            <input class="form-check-input" type="checkbox" id="isSpeculative" name="isSpeculative" value="1"<?php if (!empty($this->requirement)) echo ' disabled'; ?>>
                         </div>
                     </div>
 

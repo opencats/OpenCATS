@@ -2499,6 +2499,91 @@ class CATSSchema
                     throw new RuntimeException("Incompatible warning review identity.");
             ',
 
+            '403' => 'PHP:
+                if (!$db->query("
+CREATE TABLE IF NOT EXISTS `recruitment_requirement` (
+  `requirement_id` INT NOT NULL AUTO_INCREMENT,
+  `company_id` INT NOT NULL,
+  `contact_id` INT DEFAULT NULL,
+  `brief` VARCHAR(255) NOT NULL,
+  `activity_id` INT DEFAULT NULL,
+  `task_id` INT DEFAULT NULL,
+  `identified_at` DATETIME DEFAULT NULL,
+  `originator` INT DEFAULT NULL,
+  `qualified_at` DATETIME DEFAULT NULL,
+  `disposition` VARCHAR(16) NOT NULL,
+  `joborder_id` INT DEFAULT NULL,
+  `instruction_date` DATE DEFAULT NULL,
+  `acquirer` INT DEFAULT NULL,
+  `create_key` CHAR(64) NOT NULL,
+  `original_request` CHAR(64) NOT NULL,
+  `instruction_request` CHAR(64) DEFAULT NULL,
+  `revision` INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (`requirement_id`),
+  UNIQUE KEY `requirement_job` (`joborder_id`),
+  UNIQUE KEY `requirement_create` (`create_key`),
+  KEY `requirement_company` (`company_id`, `requirement_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"))
+                    throw new RuntimeException("Unable to create recruitment requirements.");
+                $expectedKeys = array(
+                    "PRIMARY" => array("requirement_id", 0), "requirement_job" => array("joborder_id", 0),
+                    "requirement_create" => array("create_key", 0), "requirement_company" => array("company_id,requirement_id", 1)
+                );
+                foreach ($expectedKeys as $name => $expectedKey)
+                {
+                    $keys = $db->getAllAssoc("SELECT COLUMN_NAME, NON_UNIQUE, SUB_PART
+                        FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+                        AND TABLE_NAME = \'recruitment_requirement\' AND INDEX_NAME = " .
+                        $db->makeQueryString($name) . " ORDER BY SEQ_IN_INDEX");
+                    if (implode(",", array_column($keys, "COLUMN_NAME")) !== $expectedKey[0] ||
+                        array_filter($keys, fn($key) => (int)$key["NON_UNIQUE"] !== $expectedKey[1] || $key["SUB_PART"] !== null))
+                        throw new RuntimeException("Invalid recruitment requirement index: " . $name);
+                }
+                $uniqueIndexes = $db->getAllAssoc("SELECT INDEX_NAME, COLUMN_NAME, SUB_PART
+                    FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME = \'recruitment_requirement\' AND NON_UNIQUE = 0
+                    ORDER BY INDEX_NAME, SEQ_IN_INDEX");
+                $additionalUnique = array();
+                foreach ($uniqueIndexes as $key)
+                {
+                    if (isset($expectedKeys[$key["INDEX_NAME"]])) continue;
+                    $additionalUnique[$key["INDEX_NAME"]][] = $key["SUB_PART"] === null ? $key["COLUMN_NAME"] : null;
+                }
+                foreach ($additionalUnique as $name => $key)
+                {
+                    // A complete already-unique column makes an additional unique key redundant.
+                    if (!array_intersect($key, array("requirement_id", "joborder_id", "create_key")))
+                        throw new RuntimeException("Incompatible unique requirement index: " . $name);
+                }
+                $columns = $db->getAllAssoc("SHOW FULL COLUMNS FROM recruitment_requirement");
+                $expected = array(
+                    "requirement_id" => array("int","NO"), "company_id" => array("int","NO"),
+                    "contact_id" => array("int","YES"), "brief" => array("varchar(255)","NO"),
+                    "activity_id" => array("int","YES"), "task_id" => array("int","YES"),
+                    "identified_at" => array("datetime","YES"), "originator" => array("int","YES"),
+                    "qualified_at" => array("datetime","YES"), "disposition" => array("varchar(16)","NO"),
+                    "joborder_id" => array("int","YES"), "instruction_date" => array("date","YES"),
+                    "acquirer" => array("int","YES"), "create_key" => array("char(64)","NO"),
+                    "original_request" => array("char(64)","NO"), "instruction_request" => array("char(64)","YES"),
+                    "revision" => array("int","NO")
+                );
+                $table = $db->getAssoc("SHOW TABLE STATUS WHERE Name = \'recruitment_requirement\'");
+                if (($table["Engine"] ?? null) !== "InnoDB" || count($columns) !== count($expected))
+                    throw new RuntimeException("Invalid recruitment requirement schema.");
+                foreach ($columns as $column)
+                {
+                    $type = str_replace("int(11)", "int", strtolower($column["Type"]));
+                    $field = $column["Field"];
+                    $default = $field === "revision" ? "1" : null;
+                    $extra = $field === "requirement_id" ? "auto_increment" : "";
+                    $collation = in_array($field, array("brief", "disposition", "create_key",
+                        "original_request", "instruction_request"), true) ? "utf8mb4_unicode_ci" : null;
+                    if (($expected[$field] ?? null) !== array($type, $column["Null"]) ||
+                        $column["Collation"] !== $collation || $column["Default"] !== $default || strtolower($column["Extra"]) !== $extra)
+                        throw new RuntimeException("Invalid recruitment requirement column: " . $field);
+                }
+            ',
+
         );
     }
 }

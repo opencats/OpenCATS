@@ -18,7 +18,7 @@ class JobOrderRepository
         $this->databaseConnection = $databaseConnection;
     }
     
-    function persist(JobOrder $jobOrder, \History $history)
+    function persist(JobOrder $jobOrder, \History $history, $requireHistory = false)
     {
         $desks = new \Desks();
         $deskID = $jobOrder->getDeskID() === false
@@ -130,7 +130,8 @@ class JobOrderRepository
             // hooks and persist the History entities.
             // That way, the code is more mantainable as not all Entities need to
             // be aware of History and vice-versa
-            $history->storeHistoryNew(DATA_ITEM_JOBORDER, $jobOrderId);
+            if (!$history->storeHistoryNew(DATA_ITEM_JOBORDER, $jobOrderId) && $requireHistory)
+                throw new JobOrderRepositoryException('errorPersistingJobOrderHistory');
             return $jobOrderId;
         } else {
             throw new JobOrderRepositoryException('errorPersistingJobOrder');

@@ -1020,6 +1020,30 @@ CREATE TABLE `tag` (
 
 /* Table structure for table `task` */
 
+CREATE TABLE `recruitment_requirement` (
+  `requirement_id` INT NOT NULL AUTO_INCREMENT,
+  `company_id` INT NOT NULL,
+  `contact_id` INT DEFAULT NULL,
+  `brief` VARCHAR(255) NOT NULL,
+  `activity_id` INT DEFAULT NULL,
+  `task_id` INT DEFAULT NULL,
+  `identified_at` DATETIME DEFAULT NULL,
+  `originator` INT DEFAULT NULL,
+  `qualified_at` DATETIME DEFAULT NULL,
+  `disposition` VARCHAR(16) NOT NULL,
+  `joborder_id` INT DEFAULT NULL,
+  `instruction_date` DATE DEFAULT NULL,
+  `acquirer` INT DEFAULT NULL,
+  `create_key` CHAR(64) NOT NULL,
+  `original_request` CHAR(64) NOT NULL,
+  `instruction_request` CHAR(64) DEFAULT NULL,
+  `revision` INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (`requirement_id`),
+  UNIQUE KEY `requirement_job` (`joborder_id`),
+  UNIQUE KEY `requirement_create` (`create_key`),
+  KEY `requirement_company` (`company_id`, `requirement_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `task` (
   `task_id` INT(11) NOT NULL AUTO_INCREMENT,
   `title` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,

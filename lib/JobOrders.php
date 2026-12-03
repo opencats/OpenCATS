@@ -244,7 +244,7 @@ class JobOrders
     public function add($title, $companyId, $contactId, $description, $notes,
         $duration, $maxRate, $type, $isHot, $public, $openings, $companyJobId,
         $salary, $city, $state, $startDate, $enteredBy, $recruiter, $owner,
-        $department, $questionnaire = false, $country = '', $deskID = false, $sectorID = null, $isSpeculative = 0)
+        $department, $questionnaire = false, $country = '', $deskID = false, $sectorID = null, $isSpeculative = 0, $requireHistory = false)
     {
         /* Get the department ID of the selected department. */
         // FIXME: Move this up to the UserInterface level. I don't like this
@@ -282,7 +282,7 @@ class JobOrders
         );
         $JobOrderRepository = new JobOrderRepository($this->_db);
         try {
-            $jobOrderId = $JobOrderRepository->persist($jobOrder, new History());
+            $jobOrderId = $JobOrderRepository->persist($jobOrder, new History(), $requireHistory);
         } catch (JobOrderRepositoryException $e) {
             return -1;
         }
@@ -601,7 +601,7 @@ class JobOrders
      * @param integer job order ID
      * @return array job order data
      */
-    public function get($jobOrderID)
+    public function get($jobOrderID, $forUpdate = false)
     {
         $sql = sprintf(
             "SELECT
@@ -706,7 +706,7 @@ class JobOrders
 
         if (!eval(Hooks::get('JO_GET_1_SQL'))) return;
 
-        return $this->_db->getAssoc($sql);
+        return $this->_db->getAssoc($forUpdate ? rtrim($sql, " ;\t\r\n") . ' FOR UPDATE' : $sql);
     }
 
     /**

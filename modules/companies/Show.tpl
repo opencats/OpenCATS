@@ -905,6 +905,9 @@ onclick="Activity_editEntry(
         include_once(LEGACY_ROOT . '/modules/tasks/TasksUI.php');
         $reviewReturnTo = 'companies';
         include(LEGACY_ROOT . '/modules/home/WarningReviewSource.tpl');
+        $company = $this->companyID;
+        $contact = $job = null;
+        include LEGACY_ROOT . '/modules/companies/Requirements.tpl';
         TasksUI::showForParent(DATA_ITEM_COMPANY, $this->companyID);
         ?>
         </div>

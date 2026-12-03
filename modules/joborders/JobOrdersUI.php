@@ -656,7 +656,7 @@ class JobOrdersUI extends UserInterface
         else
         {
             $selectedCompanyContacts = $companies->getContactsArray(
-                $selectedCompanyID
+                $selectedCompanyID, isset($_GET['requirementID'])
             );
             $selectedCompanyLocation = $companies->getLocationArray(
                 $selectedCompanyID
@@ -673,7 +673,7 @@ class JobOrdersUI extends UserInterface
         }
 
         /* Should we prepopulate the blank JO with the contents of another JO? */
-        if (isset($_GET['typeOfAdd']) &&
+        if (!isset($_GET['requirementID']) && isset($_GET['typeOfAdd']) &&
             $this->isRequiredIDValid('jobOrderID', $_GET) &&
             $_GET['typeOfAdd'] == 'existing')
         {
@@ -690,6 +690,27 @@ class JobOrdersUI extends UserInterface
         {
             $this->_template->assign('jobOrderSourceRS', false);
             $this->_template->assign('jobOrderSourceExtraFields', false);
+        }
+
+        if (isset($_GET['requirementID']))
+        {
+            include_once(LEGACY_ROOT . '/lib/RecruitmentRequirements.php');
+            try
+            {
+                $requirements = new RecruitmentRequirements();
+                $requirement = $requirements->get($_GET['requirementID']);
+                if (!$requirements->canCreateJob() || !$requirements->canEdit($requirement) || $requirement['joborder_id'] ||
+                    $requirement['company_id'] != $selectedCompanyID ||
+                    !in_array($requirement['disposition'], array('open', 'closed'), true))
+                    throw new RuntimeException();
+                $this->_template->assign('requirement', $requirement);
+                $this->_template->assign('jobOrderSourceRS', array('title' => mb_substr($requirement['brief'], 0, 64)));
+            }
+            catch (Throwable $e)
+            {
+                CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Requirement unavailable.');
+                return;
+            }
         }
 
         /* Get extra fields. */
@@ -738,6 +759,22 @@ class JobOrdersUI extends UserInterface
      */
     private function onAdd()
     {
+        $conversion = array_key_exists('requirementID', $_POST);
+        if ($conversion)
+        {
+            $token = $_POST['csrfToken'] ?? null;
+            foreach ($_POST as $value)
+                if (!is_string($value))
+                {
+                    CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Invalid Job Order field.');
+                    return;
+                }
+            if (!is_string($token) || !$_SESSION['CATS']->isCSRFTokenValid($token))
+            {
+                CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid request token. Reload the form.');
+                return;
+            }
+        }
         $deskID = $this->getDeskInput();
         $sectorID = $this->getSectorInput();
         if ($sectorID === false) $sectorID = null;
@@ -843,25 +880,47 @@ class JobOrdersUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_MISSINGFIELDS, $this, 'Required fields are missing.');
         }
 
+        if ($conversion && (!empty($_SESSION['hooks']['JO_ON_ADD']) || $isSpeculative))
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Create the genuine Job Order normally and link it from the requirement.');
+            return;
+        }
         if (!eval(Hooks::get('JO_ON_ADD'))) return;
 
         $jobOrders = new JobOrders();
-        $jobOrderID = $jobOrders->add(
-            $title, $companyID, $contactID, $description, $notes, $duration,
-            $maxRate, $type, $isHot, $isPublic, $openings, $companyJobID,
-            $salary, $city, $state, $startDate, $this->_userID, $recruiter,
-            $owner, $department, $questionnaireID, $country, $deskID, $sectorID, $isSpeculative
-        );
-
-        if ($jobOrderID <= 0)
+        $create = function () use ($jobOrders, $title, $companyID, $contactID, $description, $notes,
+            $duration, $maxRate, $type, $isHot, $isPublic, $openings, $companyJobID, $salary,
+            $city, $state, $startDate, $recruiter, $owner, $department, $questionnaireID, $country,
+            $deskID, $sectorID, $isSpeculative, $conversion)
         {
-            CommonErrors::fatal(COMMONERROR_RECORDERROR, $this, 'Failed to add job order.');
+            $id = $jobOrders->add($title, $companyID, $contactID, $description, $notes, $duration,
+                $maxRate, $type, $isHot, $isPublic, $openings, $companyJobID, $salary, $city,
+                $state, $startDate, $this->_userID, $recruiter, $owner, $department, $questionnaireID,
+                $country, $deskID, $sectorID, $isSpeculative, $conversion);
+            if ($id <= 0) throw new RuntimeException('Unable to create Job Order.');
+            $jobOrders->extraFields->setValuesOnEdit($id, $conversion);
+            return $id;
+        };
+        try
+        {
+            if ($conversion)
+            {
+                include_once(LEGACY_ROOT . '/lib/RecruitmentRequirements.php');
+                $input = $_POST;
+                $input['operation'] = 'instruct';
+                $input['contactID'] = $contactID;
+                $saved = (new RecruitmentRequirements())->save($input, $create);
+                $jobOrderID = $saved['joborder_id'];
+            }
+            else $jobOrderID = $create();
+        }
+        catch (Throwable $e)
+        {
+            CommonErrors::fatal(COMMONERROR_RECORDERROR, $this, 'Unable to save Job Order. Check the current record and associations.');
+            return;
         }
 
-        /* Update extra fields. */
-        $jobOrders->extraFields->setValuesOnEdit($jobOrderID);
-
-        if (!eval(Hooks::get('JO_ON_ADD_POST'))) return;
+        if ((!$conversion || $saved['created_job']) && !eval(Hooks::get('JO_ON_ADD_POST'))) return;
 
         CATSUtility::transferRelativeURI(
             'm=joborders&a=show&jobOrderID=' . $jobOrderID

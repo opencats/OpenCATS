@@ -45,20 +45,34 @@ class ActivityEntries
     private $_mysqlDateTimeFormat;
 
 
-    /** Small recorded-Activity preview for one readable selected source; no per-row histories. */
-    public function getRecentForSource($type, $id, $limit = 3)
+    /** Supply a Company ID to select only the exact Company or Contact's eligible Activities. */
+    public function getRecentForSource($type, $id, $limit = 3, $companyID = null)
     {
         if (!is_int($limit) || $limit < 1 || $limit > 10) throw new InvalidArgumentException('Invalid preview size.');
         if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() ||
             $_SESSION['CATS']->getAccessLevel('activity.listByViewDataGrid') < ACCESS_LEVEL_READ) return null;
-        include_once(LEGACY_ROOT . '/lib/Tasks.php');
-        try { (new Tasks())->getParentContext($type, $id); }
-        catch (RuntimeException $e) { return null; }
+        if ($companyID === null)
+        {
+            include_once(LEGACY_ROOT . '/lib/Tasks.php');
+            try { (new Tasks())->getParentContext($type, $id); }
+            catch (RuntimeException $e) { return null; }
+        }
         $type = (int) $type;
         $id = (int) $id;
         $source = $type === DATA_ITEM_COMPANY ? '(a.data_item_type = 200 AND a.data_item_id = ' . $id . ') OR (a.data_item_type = 300 AND ct.company_id = ' . $id . ')' :
             ($type === DATA_ITEM_JOBORDER ? 'a.joborder_id = ' . $id : 'a.data_item_type = ' . $type . ' AND a.data_item_id = ' . $id);
-        return $this->_db->getAllAssoc("SELECT a.activity_id AS activityID, a.notes,
+        $hooked = false;
+        if ($companyID !== null)
+        {
+            if (!in_array($type, array(DATA_ITEM_COMPANY, DATA_ITEM_CONTACT), true))
+                throw new InvalidArgumentException('Select a Company or Contact for the Activity.');
+            $companyID = (int)$companyID;
+            $source = 'a.data_item_type = ' . $type . ' AND a.data_item_id = ' . $id .
+                ($type === DATA_ITEM_COMPANY ? ' AND co.company_id = ' : ' AND ct.company_id = ') . $companyID .
+                ' AND (COALESCE(a.joborder_id,0) <= 0 OR j.company_id = ' . $companyID . ')';
+            $hooked = !empty($_SESSION['hooks']['JO_GET_1_SQL']);
+        }
+        $sql = "SELECT a.activity_id AS activityID, a.notes," . ($hooked ? ' a.joborder_id AS jobOrderID,' : '') . "
             a.data_item_type AS dataItemType, a.data_item_id AS dataItemID,
             CASE a.data_item_type
                 WHEN 100 THEN TRIM(CONCAT_WS(' ', c.first_name, c.last_name))
@@ -75,7 +89,35 @@ class ActivityEntries
             LEFT JOIN company co ON a.data_item_type = 200 AND co.company_id = a.data_item_id
             LEFT JOIN joborder j ON j.joborder_id = a.joborder_id
             WHERE (" . $source . ") AND " . $this->readableSourceSQL() . "
-            ORDER BY a.date_occurred DESC, a.activity_id DESC LIMIT " . $limit);
+            ORDER BY a.date_occurred DESC, a.activity_id DESC LIMIT " . $limit;
+        if (!$hooked) return $this->_db->getAllAssoc($sql);
+
+        // Native Job hooks cannot be expressed by the Activity SQL. Apply them before
+        // counting a row towards the chooser's limit, fetching more rows when needed.
+        $choices = array();
+        $readableJobs = array();
+        $jobs = new JobOrders();
+        for ($offset = 0; ; $offset += $limit)
+        {
+            $rows = $this->_db->getAllAssoc($sql . ' OFFSET ' . $offset);
+            foreach ($rows as $row)
+            {
+                $jobID = (int)$row['jobOrderID'];
+                if ($jobID > 0)
+                {
+                    if (!array_key_exists($jobID, $readableJobs))
+                    {
+                        $job = $jobs->get($jobID);
+                        $readableJobs[$jobID] = $job && $job['companyID'] == $companyID &&
+                            (!$job['isAdminHidden'] || $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA);
+                    }
+                    if (!$readableJobs[$jobID]) continue;
+                }
+                $choices[] = $row;
+                if (count($choices) === $limit) return $choices;
+            }
+            if (count($rows) < $limit) return $choices;
+        }
     }
 
 

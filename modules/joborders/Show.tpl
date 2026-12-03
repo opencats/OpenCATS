@@ -467,6 +467,8 @@ use OpenCATS\UI\QuickActionMenu;
     <?php
     include(LEGACY_ROOT . '/modules/joborders/RecruitmentWarnings.tpl');
     include_once(LEGACY_ROOT . '/modules/tasks/TasksUI.php');
+    $company = $this->data['companyID']; $contact = null; $job = $this->jobOrderID;
+    include LEGACY_ROOT.'/modules/companies/Requirements.tpl';
     TasksUI::showForParent(DATA_ITEM_JOBORDER, $this->jobOrderID);
     ?>
     </div>

@@ -301,6 +301,8 @@ use OpenCATS\UI\QuickActionMenu;
         </section>
     <?php
     include_once(LEGACY_ROOT . '/modules/tasks/TasksUI.php');
+    $company = $this->data['companyID']; $contact = $this->contactID; $job = null;
+    include LEGACY_ROOT.'/modules/companies/Requirements.tpl';
     TasksUI::showForParent(DATA_ITEM_CONTACT, $this->contactID);
     ?>
     </div>

@@ -733,10 +733,12 @@ class Companies
      * for the specified company ID.
      *
      * @param integer Company ID
+     * @param bool Restrict selection to current Contacts the session can read.
      * @return array Contacts data
      */
-    public function getContactsArray($companyID)
+    public function getContactsArray($companyID, $currentOnly = false)
     {
+        if ($currentOnly && $_SESSION['CATS']->getAccessLevel('contacts.show') < ACCESS_LEVEL_READ) return array();
         $sql = sprintf(
             "SELECT
                 contact.contact_id AS contactID,
@@ -745,11 +747,12 @@ class Companies
             FROM
                 contact
             WHERE
-                contact.company_id = %s
+                contact.company_id = %s%s
             ORDER BY
                 contact.last_name ASC,
                 contact.first_name ASC",
-            $this->_db->makeQueryInteger($companyID)
+            $this->_db->makeQueryInteger($companyID),
+            $currentOnly ? ' AND contact.left_company = 0' : ''
         );
 
         return $this->_db->getAllAssoc($sql);

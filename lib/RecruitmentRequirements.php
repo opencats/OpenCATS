@@ -1,0 +1,501 @@
+<?php
+include_once(LEGACY_ROOT . '/lib/History.php');
+include_once(LEGACY_ROOT . '/lib/ActivityEntries.php');
+include_once(LEGACY_ROOT . '/lib/Tasks.php');
+
+class RecruitmentRequirements
+{
+    private $db;
+    private $session;
+
+    public function __construct()
+    {
+        $this->db = DatabaseConnection::getInstance();
+        $this->session = $_SESSION['CATS'];
+    }
+
+    public static function id($value)
+    {
+        if ((!is_int($value) && !is_string($value)) || !preg_match('/^[1-9][0-9]{0,9}$/D', (string) $value)
+            || $value > 2147483647) throw new InvalidArgumentException('Invalid record selection.');
+        return (int) $value;
+    }
+
+    public function can($action, $level = ACCESS_LEVEL_READ)
+    {
+        return $this->session->isLoggedIn() && $this->session->getUserID() > 0
+            && $this->session->getAccessLevel($action) >= $level;
+    }
+
+    private function denied()
+    {
+        throw new RuntimeException('Requirement or association unavailable.');
+    }
+
+    private function visibility($includeCredit = false)
+    {
+        $contact = $this->can('contacts.show') ? 'ct.contact_id IS NOT NULL' : '0';
+        $hidden = $this->can('joborders.hidden', ACCESS_LEVEL_SA) ? '' : ' AND COALESCE(j.is_admin_hidden,0)=0';
+        $creditJoins = $includeCredit ? ' LEFT JOIN user originator ON originator.user_id=r.originator
+            LEFT JOIN user acquirer ON acquirer.user_id=r.acquirer' : '';
+        return " FROM recruitment_requirement r JOIN company co ON co.company_id=r.company_id
+            LEFT JOIN contact ct ON ct.contact_id=r.contact_id
+            LEFT JOIN joborder j ON j.joborder_id=r.joborder_id $creditJoins
+            WHERE (r.contact_id IS NULL OR $contact) AND (r.joborder_id IS NULL OR
+            (j.joborder_id IS NOT NULL AND j.company_id=r.company_id $hidden))";
+    }
+
+    public function forCompany($company, $contact = null, $job = null, $after = 0)
+    {
+        if (!$this->can('companies.show') || !$this->can('joborders.show')) return array();
+        $where = ' AND r.company_id=' . self::id($company);
+        if ($contact) $where .= ' AND r.contact_id=' . self::id($contact);
+        if ($job) $where .= ' AND r.joborder_id=' . self::id($job);
+        $sql = "SELECT r.*, j.title AS job_title,
+            CONCAT_WS(' ',originator.first_name,originator.last_name) AS originator_name,
+            CONCAT_WS(' ',acquirer.first_name,acquirer.last_name) AS acquirer_name" . $this->visibility(true) . $where;
+        if ($after) $after = self::id($after);
+        $rows = array();
+        $hooked = !empty($_SESSION['hooks']['JO_GET_1_SQL']);
+        do
+        {
+            $batch = $this->db->getAllAssoc($sql . ($after ? ' AND r.requirement_id<' . $after : '') .
+                ' ORDER BY r.requirement_id DESC LIMIT 26');
+            foreach ($batch as $row)
+            {
+                $after = (int)$row['requirement_id'];
+                if ($hooked && $row['joborder_id'])
+                {
+                    $job = $this->readableJob($row['joborder_id'], $row['company_id']);
+                    if (!$job) continue;
+                    $row['job_title'] = $job['title'];
+                }
+                $rows[] = $row;
+                if (count($rows) === 26) return $rows;
+            }
+        }
+        while (count($batch) === 26);
+        return $rows;
+    }
+
+    public function get($id, $lock = false)
+    {
+        if (!$this->can('companies.show') || !$this->can('joborders.show')) $this->denied();
+        $row = $this->db->getAssoc('SELECT r.*' . $this->visibility() . ' AND r.requirement_id=' .
+            self::id($id) . ($lock ? ' FOR UPDATE' : ''));
+        if (!$row || ($row['joborder_id'] && !$this->readableJob($row['joborder_id'], $row['company_id'], $lock))) $this->denied();
+        return $row;
+    }
+
+    private function readableJob($id, $company, $lock = false)
+    {
+        if (!$this->can('joborders.show')) return array();
+        $job = (new JobOrders())->get(self::id($id), $lock);
+        return $job && $job['companyID'] == $company &&
+            (!$job['isAdminHidden'] || $this->can('joborders.hidden', ACCESS_LEVEL_SA)) ? $job : array();
+    }
+
+    private function currentContact($id, $company)
+    {
+        if ($id < 1 || !$this->can('contacts.show')) return null;
+        $row = $this->db->getAssoc('SELECT company_id,left_company FROM contact WHERE contact_id=' . self::id($id) . ' FOR UPDATE');
+        return $row && $row['company_id'] == $company && !$row['left_company'] ? (int)$id : null;
+    }
+
+    public function canEdit($row)
+    {
+        if ($row['identified_at'] === null) return $this->can('joborders.edit', ACCESS_LEVEL_EDIT);
+        if ($this->can('companies.edit', ACCESS_LEVEL_EDIT)) return true;
+        if (!$row['contact_id'] || !$this->can('contacts.edit', ACCESS_LEVEL_EDIT)) return false;
+        $contact = (new Contacts())->get($row['contact_id']);
+        return $contact && $contact['companyID'] == $row['company_id'] && !$contact['leftCompany'];
+    }
+
+    public function canCorrect($row)
+    {
+        return $this->session->getRealAccessLevel() >= ACCESS_LEVEL_SA && $this->canEdit($row) &&
+            (!$row['joborder_id'] || $this->can('joborders.edit', ACCESS_LEVEL_EDIT));
+    }
+
+    private function writeAllowed($company, $contact, $checkMembership, $direct = false)
+    {
+        if (!$this->can('companies.show') || !$this->can('joborders.show') ||
+            !$this->db->getAssoc('SELECT company_id FROM company WHERE company_id=' . self::id($company) . ' FOR UPDATE'))
+            $this->denied();
+        $contactEdit = false;
+        if ($contact !== null)
+        {
+            $row = $this->db->getAssoc('SELECT company_id,left_company FROM contact WHERE contact_id=' . self::id($contact) . ' FOR UPDATE');
+            if (!$this->can('contacts.show') || !$row) $this->denied();
+            $member = $row['company_id'] == $company && !$row['left_company'];
+            if ($checkMembership && !$member) $this->denied();
+            $contactEdit = $member && $this->can('contacts.edit', ACCESS_LEVEL_EDIT);
+        }
+        if (!$direct && !$contactEdit && !$this->can('companies.edit', ACCESS_LEVEL_EDIT)) $this->denied();
+    }
+
+    public function jobChoices($company)
+    {
+        if (!$this->can('companies.show') || !$this->can('joborders.show') || !$this->can('joborders.edit', ACCESS_LEVEL_EDIT)) return array();
+        $company = self::id($company);
+        $rows = $this->db->getAllAssoc('SELECT j.joborder_id,j.title FROM joborder j
+            LEFT JOIN recruitment_requirement r ON r.joborder_id=j.joborder_id
+            WHERE j.company_id=' . $company . ' AND j.is_speculative=0 AND r.requirement_id IS NULL' .
+            ($this->can('joborders.hidden', ACCESS_LEVEL_SA) ? '' : ' AND COALESCE(j.is_admin_hidden,0)=0') .
+            ' ORDER BY j.title,j.joborder_id');
+        if (!empty($_SESSION['hooks']['JO_GET_1_SQL']))
+        {
+            $readable = array();
+            foreach ($rows as $row)
+            {
+                $job = $this->readableJob($row['joborder_id'], $company);
+                if ($job && !$job['isSpeculative']) $readable[] = array('joborder_id'=>$row['joborder_id'], 'title'=>$job['title']);
+            }
+            return $readable;
+        }
+        return $rows;
+    }
+
+    private function checkJob($id, $company, $historical = false)
+    {
+        if (!$this->can('joborders.edit', ACCESS_LEVEL_EDIT)) $this->denied();
+        $row = $this->readableJob($id, $company, true);
+        if (!$row || (!$historical && $row['isSpeculative'])) $this->denied();
+        return $row;
+    }
+
+    private function contributor($value, $retained = array())
+    {
+        if ($value === 'unknown') return null;
+        $id = self::id($value);
+        if (!in_array($id, $retained, true) &&
+            !in_array($id, array_column((new Users())->getSelectList() ?? array(), 'userID'))) $this->denied();
+        return $id;
+    }
+
+    private function auditRows($id)
+    {
+        return (new History())->getAll(DATA_ITEM_REQUIREMENT, $id);
+    }
+
+    /** Retain the effective attribution from the latest acquisition for the reserved Job. */
+    private function historicalInstruction($row)
+    {
+        $prior = null;
+        foreach ($this->auditRows($row['requirement_id']) as $event)
+        {
+            $before = json_decode($event['previousValue'] ?? '[]', true);
+            $after = json_decode($event['newValue'] ?? '[]', true);
+            if (($after['disposition'] ?? null) !== 'instructed') continue;
+            if ($prior === null)
+            {
+                if (($after['joborder_id'] ?? null) != $row['joborder_id']) continue;
+                $prior = $after;
+            }
+            if (in_array($before['disposition'] ?? null, array('open', 'closed'), true))
+                return $prior + array('previous_disposition' => $before['disposition']);
+            if (($before['disposition'] ?? null) !== 'instructed') break;
+        }
+        return $prior ?? array();
+    }
+
+    public function retainedCredit($row)
+    {
+        $id = $row['acquirer'] ?: ($this->historicalInstruction($row)['acquirer'] ?? null);
+        if (!$id) return null;
+        $user = (new Users())->get($id);
+        return array('userID' => $id, 'label' => $user ?
+            trim($user['firstName'] . ' ' . $user['lastName']) : 'User #' . (int)$id);
+    }
+
+    public function getHistory($id)
+    {
+        $row = $this->get($id);
+        $history = $this->auditRows($row['requirement_id']);
+        foreach ($history as $event)
+        {
+            foreach (array('previousValue','newValue') as $field)
+            {
+                $snapshot = json_decode($event[$field] ?? '[]', true);
+                if (!is_array($snapshot)) return array();
+                if (!empty($snapshot['joborder_id']) && !$this->readableJob($snapshot['joborder_id'], $row['company_id'])) return array();
+                if (!empty($snapshot['contact_id']) && (!$this->can('contacts.show') ||
+                    !(new Contacts())->get($snapshot['contact_id']))) return array();
+                if (!empty($snapshot['task_id']) && !$this->linkedTask($snapshot)) return array();
+                if (!empty($snapshot['activity_id']) && !$this->linkedActivity($snapshot)) return array();
+            }
+        }
+        return $history;
+    }
+
+    private function brief($value)
+    {
+        if (!is_string($value) || trim($value) === '' || mb_strlen(trim($value)) > 255)
+            throw new InvalidArgumentException('Enter a requirement of 1 to 255 characters.');
+        return trim($value);
+    }
+
+    private function date($value)
+    {
+        if (!is_string($value) || !preg_match('/^([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/D', $value, $m)
+            || !checkdate($m[2], $m[3], $m[1]) || $value > DateUtility::getAdjustedDate('Y-m-d'))
+            throw new InvalidArgumentException('Choose a valid instruction date on or before today.');
+        return $value;
+    }
+
+    public function linkedTask($row, $tasks = null)
+    {
+        if (!$row['task_id']) return array();
+        $task = $tasks === null ? (new Tasks())->get($row['task_id']) : ($tasks[$row['task_id']] ?? array());
+        return $this->matchesParent($task, $row['company_id'], $row['contact_id']) ? $task : array();
+    }
+
+    public function linkedTasks($rows)
+    {
+        $ids = array_values(array_unique(array_filter(array_column($rows,'task_id'))));
+        $tasks = new Tasks();
+        return array_column($tasks->getByIDs($ids), null, 'taskID');
+    }
+
+    public function taskAssignees($tasks)
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_column($tasks,'assignedTo')))));
+        if (!$ids) return array();
+        return array_column($this->db->getAllAssoc("SELECT user_id, CONCAT_WS(' ',first_name,last_name) AS name
+            FROM user WHERE user_id IN (" . implode(',', $ids) . ')'), 'name', 'user_id');
+    }
+
+    public function linkedActivity($row)
+    {
+        if (empty($row['activity_id']) || !$this->can('activity.listByViewDataGrid')) return array();
+        $activity = (new ActivityEntries())->get($row['activity_id']);
+        if (!$this->matchesParent($activity,$row['company_id'],$row['contact_id'])) return array();
+        if ($activity['jobOrderID'] > 0 && !$this->readableJob($activity['jobOrderID'], $row['company_id'])) return array();
+        return $activity;
+    }
+
+    public function originatingActivities($company, $contact)
+    {
+        $type = $contact ? DATA_ITEM_CONTACT : DATA_ITEM_COMPANY;
+        $parent = $contact ?: $company;
+        return (new ActivityEntries())->getRecentForSource($type, $parent, 10, $company) ?? array();
+    }
+
+    private function matchesParent($row, $company, $contact)
+    {
+        return $row && (($row['dataItemType'] == DATA_ITEM_COMPANY && $row['dataItemID'] == $company) ||
+            ($contact && $row['dataItemType'] == DATA_ITEM_CONTACT && $row['dataItemID'] == $contact));
+    }
+
+    private function reference($type, $id, $company, $contact)
+    {
+        if ($id === '' || $id === null) return null;
+        $id = self::id($id);
+        $row = $type === 'task' ? (new Tasks())->get($id) : $this->linkedActivity(array(
+            'activity_id'=>$id, 'company_id'=>$company, 'contact_id'=>$contact));
+        if (!$this->matchesParent($row, $company, $contact)) $this->denied();
+        return $id;
+    }
+
+    private function sqlValue($value)
+    {
+        return $value === null ? 'NULL' : $this->db->makeQueryString((string) $value);
+    }
+
+    private function audit($id, $action, $before, $after, $reason)
+    {
+        if (!(new History())->storeHistoryData(DATA_ITEM_REQUIREMENT, $id, $action,
+            json_encode($before, JSON_THROW_ON_ERROR), json_encode($after, JSON_THROW_ON_ERROR), $reason))
+            throw new RuntimeException('Unable to record requirement history.');
+    }
+
+    public function canCreateJob()
+    {
+        return $this->can('joborders.add', ACCESS_LEVEL_EDIT) && $this->can('joborders.edit', ACCESS_LEVEL_EDIT)
+            && empty($_SESSION['hooks']['JO_ON_ADD']);
+    }
+
+    /** The callback persists the native Job and its custom fields in this transaction. */
+    public function save($input, $createJob = null)
+    {
+        if (!$this->can('companies.show') || !$this->can('joborders.show') ||
+            !is_string($input['csrfToken'] ?? null) || !$this->session->isCSRFTokenValid($input['csrfToken'])) $this->denied();
+        $action = $input['operation'] ?? null;
+        if (!is_string($action) || !in_array($action, array('identify','direct','edit','qualify','close','reopen',
+            'instruct','correct','void','unqualify'), true)) $this->denied();
+        $new = in_array($action, array('identify','direct'), true);
+        $fingerprint = null;
+        if ($action === 'instruct' || $new)
+        {
+            $request = array_diff_key($input, array('csrfToken' => true, 'returnJobID' => true));
+            ksort($request);
+            $fingerprint = hash('sha256', json_encode($request, JSON_THROW_ON_ERROR));
+        }
+        // Observe the parent identity before starting the transaction. After obtaining the
+        // Company lock, use current reads for all mutable associations and permissions.
+        $observedJob = $action === 'direct' ? $this->db->getAssoc('SELECT company_id FROM joborder WHERE joborder_id=' .
+            self::id($input['jobOrderID'] ?? null)) : null;
+        if ($action === 'direct' && !$observedJob) $this->denied();
+        $observedRequirement = $new ? null : $this->get($input['requirementID'] ?? null);
+        if (!$this->db->beginTransaction()) throw new RuntimeException('Unable to start requirement change.');
+        try
+        {
+            $now = $this->db->getAssoc('SELECT NOW() AS stamp')['stamp'];
+            $reason = '';
+            $changes = array();
+            $before = array();
+            $createdJob = false;
+            if ($new)
+            {
+                if ($action === 'direct')
+                {
+                    $company = self::id($observedJob['company_id']);
+                    $this->writeAllowed($company, null, false, true);
+                    $job = $this->checkJob($input['jobOrderID'], $company);
+                    $contact = $this->currentContact($job['contactID'], $company);
+                }
+                else
+                {
+                    $company = self::id($input['companyID'] ?? null);
+                    $selectedContact = $input['contactID'] ?? null;
+                    $contact = $selectedContact === null || $selectedContact === '' ? null : self::id($selectedContact);
+                    $this->writeAllowed($company, $contact, true);
+                }
+                $key = $input['createKey'] ?? null;
+                if (!is_string($key) || !preg_match('/^[a-f0-9]{64}$/D', $key)) $this->denied();
+                $key = hash('sha256', $this->session->getUserID() . '/' . $company . '/' . $action . '/' . $key);
+                $existing = $this->db->getAssoc('SELECT requirement_id FROM recruitment_requirement WHERE create_key=' . $this->sqlValue($key));
+                if ($existing)
+                {
+                    $result = $this->get($existing['requirement_id']);
+                    if (!hash_equals($result['original_request'], $fingerprint))
+                        throw new RuntimeException('This form was already submitted. Open the record to make changes.');
+                    $this->db->rollbackTransaction();
+                    return $result + array('created_job' => false);
+                }
+                $changes = array('company_id'=>$company,'contact_id'=>$contact,'create_key'=>$key,
+                    'original_request'=>$fingerprint,'disposition'=>'open');
+                if ($action === 'identify')
+                {
+                    $changes['brief'] = $this->brief($input['brief'] ?? null);
+                    $changes['identified_at'] = $now;
+                    $changes['originator'] = $this->contributor($input['originator'] ?? null);
+                    $changes['activity_id'] = $this->reference('activity', $input['activityID'] ?? null, $company, $contact);
+                    $changes['task_id'] = $this->reference('task', $input['taskID'] ?? null, $company, $contact);
+                }
+            }
+            else
+            {
+                $id = self::id($input['requirementID'] ?? null);
+                $visible = $observedRequirement;
+                $company = (int) $visible['company_id'];
+                $contact = $visible['contact_id'];
+                // Use the same lock order for existing and newly identified requirements.
+                $this->writeAllowed($company, $contact, false, $visible['identified_at'] === null);
+                $before = $this->get($id, true);
+                if ($before['company_id'] != $company || $before['contact_id'] != $contact) $this->denied();
+                $revision = self::id($input['revision'] ?? null);
+                if ($revision != $before['revision'])
+                {
+                    $sameJob = $createJob || ($action === 'instruct' && self::id($input['jobOrderID'] ?? null) == $before['joborder_id']);
+                    if ($action !== 'instruct' || $before['disposition'] !== 'instructed' ||
+                        $revision + 1 != $before['revision'] || !$sameJob ||
+                        !hash_equals((string)$before['instruction_request'], $fingerprint))
+                        throw new RuntimeException('This requirement changed. Reload its current details.');
+                    $this->checkJob($before['joborder_id'], $company, true);
+                    $this->db->rollbackTransaction();
+                    return $before + array('created_job' => false);
+                }
+                if (in_array($action, array('correct','void','unqualify'), true))
+                {
+                    if ($this->session->getRealAccessLevel() < ACCESS_LEVEL_SA ||
+                        ($before['joborder_id'] && !$this->can('joborders.edit', ACCESS_LEVEL_EDIT))) $this->denied();
+                    $reason = $this->brief($input['reason'] ?? null);
+                    if (mb_strlen($reason) > 192) throw new InvalidArgumentException('Use a correction reason of at most 192 characters.');
+                }
+                $state = $before['disposition'];
+                switch ($action)
+                {
+                    case 'edit':
+                        if ($state !== 'open') $this->denied();
+                        $changes['brief'] = $this->brief($input['brief'] ?? null);
+                        if (isset($input['taskID']) && $input['taskID'] !== 'keep') $changes['task_id'] = $this->reference('task',$input['taskID'],$company,$contact);
+                        break;
+                    case 'qualify':
+                        if ($state !== 'open' || $before['qualified_at']) $this->denied();
+                        $changes['qualified_at'] = $now;
+                        break;
+                    case 'unqualify':
+                        if (!$before['qualified_at']) $this->denied();
+                        $changes['qualified_at'] = null;
+                        break;
+                    case 'close':
+                    case 'reopen':
+                        if ($state !== ($action === 'close' ? 'open' : 'closed')) $this->denied();
+                        $changes['disposition'] = $action === 'close' ? 'closed' : 'open';
+                        break;
+                    case 'instruct':
+                        if (!in_array($state, array('open','closed'), true) || $before['joborder_id']) $this->denied();
+                        break;
+                    case 'correct':
+                        if (!$before['joborder_id'] || !$this->can('joborders.edit', ACCESS_LEVEL_EDIT)) $this->denied();
+                        break;
+                    case 'void':
+                        if ($state === 'void') $this->denied();
+                        $changes['disposition'] = 'void';
+                        if ($state === 'instructed' && $before['identified_at'])
+                        {
+                            $prior = $this->historicalInstruction($before);
+                            if (empty($prior['previous_disposition'])) $this->denied();
+                            $changes['disposition'] = $prior['previous_disposition'];
+                        }
+                        $changes['instruction_date'] = $changes['acquirer'] = null;
+                        break;
+                }
+            }
+            if (in_array($action, array('direct','instruct','correct'), true))
+            {
+                $changes['instruction_date'] = $this->date($input['instructionDate'] ?? null);
+                if ($createJob && (!$this->canCreateJob() || $action !== 'instruct' || !empty($before['joborder_id']) ||
+                    self::id($input['companyID'] ?? null) !== $company)) $this->denied();
+                if ($createJob && ($input['contactID'] ?? '-1') != '-1' &&
+                    !$this->currentContact(self::id($input['contactID']), $company)) $this->denied();
+                $createdJob = $createJob !== null;
+                $jobID = (int)($createdJob ? self::id($createJob()) : self::id($input['jobOrderID'] ?? null));
+                $historical = $action === 'correct' && $jobID == $before['joborder_id']
+                    ? $this->historicalInstruction($before) : array();
+                $retained = array_filter(array_map('intval', array($before['acquirer'] ?? 0, $historical['acquirer'] ?? 0)));
+                $changes['acquirer'] = $this->contributor($input['acquirer'] ?? null, $retained);
+                $job = $this->checkJob($jobID, $company, !empty($historical['instruction_date']));
+                if ($action !== 'correct' && !empty($before['joborder_id']) && $before['joborder_id'] != $jobID) $this->denied();
+                $changes['joborder_id'] = $jobID;
+                $changes['instruction_request'] = $action === 'instruct' ? $fingerprint : null;
+                $changes['disposition'] = 'instructed';
+                if ($action === 'direct' || ($action === 'correct' && $before['identified_at'] === null &&
+                    $jobID != $before['joborder_id']))
+                {
+                    $changes['brief'] = $job['title'];
+                    if ($action === 'correct') $changes['contact_id'] = $this->currentContact($job['contactID'], $company);
+                }
+            }
+            $fields = array();
+            foreach ($changes as $field=>$value) $fields[] = $field . '=' . $this->sqlValue($value);
+            $sql = $new ? 'INSERT INTO recruitment_requirement SET ' . implode(',', $fields) :
+                'UPDATE recruitment_requirement SET ' . implode(',', $fields) . ', revision=revision+1 WHERE requirement_id=' . $id;
+            if (!$this->db->query($sql,true)) throw new RuntimeException('Unable to save requirement or instruction.');
+            if ($new) $id = $this->db->getLastInsertID();
+            $after = $this->get($id, true);
+            unset($before['create_key'], $before['original_request'], $before['instruction_request']);
+            $snapshot = $after;
+            unset($snapshot['create_key'], $snapshot['original_request'], $snapshot['instruction_request']);
+            $this->audit($id,$action,$before,$snapshot,$reason);
+            if (!$this->db->commitTransaction()) throw new RuntimeException('Unable to commit requirement.');
+            return $after + array('created_job' => $createdJob);
+        }
+        catch (Throwable $error)
+        {
+            $this->db->rollbackTransaction();
+            throw $error;
+        }
+    }
+}

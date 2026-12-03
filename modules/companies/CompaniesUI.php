@@ -56,6 +56,27 @@ class CompaniesUI extends UserInterface
 
         switch ($action)
         {
+            case 'requirement':
+                if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST')
+                    CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Requirement changes require POST.');
+                include_once(LEGACY_ROOT . '/lib/RecruitmentRequirements.php');
+                try
+                {
+                    $saved = (new RecruitmentRequirements())->save($_POST);
+                }
+                catch (Throwable $e)
+                {
+                    CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, $e instanceof InvalidArgumentException ? $e->getMessage() : 'Unable to save. Reload the record and check its current details.');
+                    return;
+                }
+                $destination = 'companies&a=show&companyID=' . (int) $saved['company_id'];
+                if (is_string($_POST['contactID'] ?? null) && $_POST['contactID'] == $saved['contact_id'])
+                    $destination = 'contacts&a=show&contactID=' . (int) $saved['contact_id'];
+                if (is_string($_POST['returnJobID'] ?? null) && $_POST['returnJobID'] == $saved['joborder_id'])
+                    $destination = 'joborders&a=show&jobOrderID=' . (int) $saved['joborder_id'];
+                CATSUtility::transferRelativeURI('m=' . $destination . '#recruitment-requirements');
+                break;
+
             case 'show':
                 if ($this->getUserAccessLevel('companies.show') < ACCESS_LEVEL_READ)
                 {

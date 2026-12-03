@@ -391,7 +391,7 @@ class ExtraFields
      * @param integer candidate ID
      * @return boolean True if successful; false otherwise.
      */
-    public function setValue($field, $value, $candidateID)
+    public function setValue($field, $value, $candidateID, $strict = false)
     {
         /* Delete old entries. */
         $sql = sprintf(
@@ -407,12 +407,12 @@ class ExtraFields
             $this->_db->makeQueryInteger($candidateID),
             $this->_dataItemType
         );
-        $this->_db->query($sql);
+        if (!$this->_db->query($sql) && $strict) throw new RuntimeException('Unable to clear custom field.');
 
         /* Don't set empty values at all. 0 is okay. */
         if (empty($value) && $value !== 0 && $value !== '0')
         {
-            return false;
+            return $strict;
         }
 
         $sql = sprintf(
@@ -810,7 +810,7 @@ class ExtraFields
      * @param integer data item DI
      * @return void
      */
-    public function setValuesOnEdit($dataItemID)
+    public function setValuesOnEdit($dataItemID, $strict = false)
     {
         $extraFields = $this->_getValuesWithSettings($dataItemID);
 
@@ -826,11 +826,15 @@ class ExtraFields
             }
 
             $newValue = $_POST['extraField' . $i];
+            if ($strict && !is_scalar($newValue)) throw new InvalidArgumentException('Invalid custom field.');
 
             if ($extraFields[$i]['extraFieldType'] == EXTRA_FIELD_CHECKBOX)
             {
+                // Native Add submits an empty hidden field until the checkbox is changed.
+                if ($strict && $newValue === '' && !array_key_exists('extraFieldCB' . $i, $_POST)) continue;
                 if ($newValue !== 'Yes' && $newValue !== 'No')
                 {
+                    if ($strict) throw new InvalidArgumentException('Invalid custom field.');
                     continue;
                 }
             }
@@ -842,6 +846,7 @@ class ExtraFields
                 if (!empty($newValue) &&
                     !DateUtility::validate('-', $newValue, $dateFormatFlag))
                 {
+                    if ($strict) throw new InvalidArgumentException('Invalid custom field.');
                     continue;
                 }
 
@@ -855,11 +860,12 @@ class ExtraFields
 
             if ($extraFields[$i]['value'] != $newValue)
             {
-                $this->setValue(
+                $saved = $this->setValue(
                     $extraFields[$i]['fieldName'],
                     $newValue,
-                    $dataItemID
+                    $dataItemID, $strict
                 );
+                if ($strict && !$saved) throw new RuntimeException('Unable to save custom field.');
             }
         }
     }
