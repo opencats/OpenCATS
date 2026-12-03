@@ -45,6 +45,60 @@ class RecruitmentRequirements
             (j.joborder_id IS NOT NULL AND j.company_id=r.company_id $hidden))";
     }
 
+    /** Period facts plus effective links for the identified cohort, even after period end. */
+    public function getOperationsRows($from, $until, $start, $end, JobOrders $reportJobs)
+    {
+        if (!$this->can('reports.show') || !$this->can('companies.show') || !$this->can('joborders.show')) return array();
+        $from = $this->sqlValue($from);
+        $until = $this->sqlValue($until);
+        $start = $this->sqlValue($start);
+        $end = $this->sqlValue($end);
+        $rows = $this->db->getAllAssoc('SELECT r.requirement_id, r.company_id, r.brief, r.identified_at,
+            r.qualified_at, r.originator, r.acquirer, r.disposition, r.joborder_id, r.instruction_date,
+            r.instruction_request, j.owner AS jobOwner, j.recruiter AS jobRecruiter, j.desk_id AS jobDesk,
+            j.title AS jobTitle' . $this->visibility() . " AND r.disposition <> 'void'
+            AND ((r.identified_at >= $from AND r.identified_at < $until)
+                OR (r.qualified_at >= $from AND r.qualified_at < $until)
+                OR r.instruction_date BETWEEN $start AND $end) ORDER BY r.requirement_id");
+        $readable = array();
+        foreach ($rows as $row)
+            if (!$row['joborder_id'] || $reportJobs->passesReportShowHook($row['joborder_id']))
+                $readable[(int) $row['requirement_id']] = $row;
+        if (!$readable) return array();
+
+        // Only attribution from the audit is projected. Historical links and snapshots stay in History.
+        $events = $this->db->getAllAssoc('SELECT data_item_id, the_field, entered_by, new_value
+            FROM history WHERE data_item_type=' . DATA_ITEM_REQUIREMENT . '
+            AND data_item_id IN (' . implode(',', array_keys($readable)) . ")
+            AND the_field IN ('identify','qualify','direct','instruct','correct') ORDER BY history_id");
+        foreach ($events as $event)
+        {
+            $row = &$readable[$event['data_item_id']];
+            $after = json_decode($event['new_value'] ?? '', true);
+            switch ($event['the_field'])
+            {
+                case 'identify':
+                    if ($row['identified_at'] === ($after['identified_at'] ?? null))
+                        $row['identificationOperator'] = $event['entered_by'];
+                    break;
+                case 'qualify':
+                    if ($row['qualified_at'] === ($after['qualified_at'] ?? null))
+                        $row['qualificationOperator'] = $event['entered_by'];
+                    break;
+                default:
+                    if (($after['disposition'] ?? null) !== 'instructed') break;
+                    $row['everInstructed'] = true;
+                    if ($row['joborder_id'] && $row['joborder_id'] == ($after['joborder_id'] ?? null) &&
+                        $row['instruction_date'] === ($after['instruction_date'] ?? null) &&
+                        (int) $row['acquirer'] === (int) ($after['acquirer'] ?? 0))
+                        $row['instructionOperator'] = $event['entered_by'];
+                    break;
+            }
+            unset($row);
+        }
+        return $readable;
+    }
+
     public function forCompany($company, $contact = null, $job = null, $after = 0)
     {
         if (!$this->can('companies.show') || !$this->can('joborders.show')) return array();

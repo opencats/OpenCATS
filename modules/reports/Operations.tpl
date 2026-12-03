@@ -1,6 +1,7 @@
 <?php
 $op = $this->operations;
 $f = $op['filters'];
+$client = $op['client'] ?? null;
 $e = array('Template','escapeHtml');
 $url = function ($changes = array()) use ($f) {
     if (isset($changes['view']) || isset($changes['recruiter']) || isset($changes['desk'])) $changes['comparisonPage'] = '1';
@@ -71,7 +72,11 @@ $rowCue = function ($row) use ($f) {
 <section aria-labelledby="operations-title" class="reports-operations mb-3">
 <header class="oc-page-header mb-2">
     <h1 id="operations-title" class="h4 fw-semibold mb-1">Recruitment Operations</h1>
-    <?php if ($f['view']==='conversion'): ?>
+    <?php if ($client): ?>
+    <p class="small mb-0">Active scope — <?php echo $e(match ($f['clientScope']) {
+        'mine'=>'Mine', 'desk'=>'By Desk · ' . $client['selectedDesk'], 'everything'=>'Everything'
+    }); ?></p>
+    <?php elseif ($f['view']==='conversion'): ?>
     <p class="small mb-0">Submission dates and subsequent recruitment progress for candidates and vacancies you can access.</p>
     <?php else: ?>
     <p class="small text-body-secondary mb-1"><?php echo $e($f['view']==='outcomes' ? 'Recorded event actors: Unknown' : ($f['recruiter'] === 'all' ? 'All recruiters you can report on' : $op['choices']['recruiter'][(int) $f['recruiter']])); ?> · <?php echo $e($f['desk'] === 'all' ? 'All job desks you can report on' : $op['choices']['desk'][(int) $f['desk']]); ?>.</p>
@@ -82,6 +87,7 @@ $rowCue = function ($row) use ($f) {
 <form method="get" action="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>" class="card card-body p-2 mb-2">
     <input type="hidden" name="m" value="reports"><input type="hidden" name="a" value="reports">
     <input type="hidden" name="view" value="<?php echo Template::escapeAttr($f['view']); ?>">
+    <?php if ($client): ?><input type="hidden" name="clientMetric" value="<?php echo Template::escapeAttr($f['clientMetric']); ?>"><?php endif; ?>
     <?php if ($f['view']==='conversion'): ?><input type="hidden" name="progress" value="<?php echo Template::escapeAttr($f['progress']); ?>"><?php endif; ?>
     <?php if ($f['view']==='outcomes'): foreach (array('milestone','outcomeSort','outcomeDirection') as $key): ?>
     <input type="hidden" name="<?php echo $key; ?>" value="<?php echo Template::escapeAttr($f[$key]); ?>">
@@ -92,20 +98,39 @@ $rowCue = function ($row) use ($f) {
         </select></div>
         <div class="col-6 col-md" data-operations-custom-date><label class="form-label small mb-1" for="ops-start">From</label><input id="ops-start" type="date" name="start" class="form-control form-control-sm" value="<?php echo Template::escapeAttr($f['start']); ?>"></div>
         <div class="col-6 col-md" data-operations-custom-date><label class="form-label small mb-1" for="ops-end">Through</label><input id="ops-end" type="date" name="end" class="form-control form-control-sm" value="<?php echo Template::escapeAttr($f['end']); ?>"></div>
-        <?php foreach (array('recruiter'=>$f['view']==='outcomes'?'Event actor':($f['view']==='activity'?'Recorded by':'Recruiter'),'desk'=>'Job desk') as $key=>$label): ?>
+        <?php if ($client): ?>
+        <div class="col-6 col-md"><label class="form-label small mb-1" for="ops-clientScope">Scope</label>
+        <select id="ops-clientScope" name="clientScope" class="form-select form-select-sm">
+        <?php foreach (array('mine'=>'Mine','desk'=>'By Desk','everything'=>'Everything') as $key=>$label): ?>
+        <option value="<?php echo $key; ?>" <?php if ($f['clientScope']===$key) echo 'selected'; ?>><?php echo $label; ?></option>
+        <?php endforeach; ?></select></div>
+        <div class="col-12 col-md"><label class="form-label small mb-1" for="ops-clientDesk">Desk for By Desk</label>
+        <select id="ops-clientDesk" name="clientDesk" class="form-select form-select-sm">
+        <option value="auto"><?php echo $e('Suggested · ' . $client['myDesk']); ?></option>
+        <?php foreach ($client['deskChoices'] as $id=>$name): ?>
+        <option value="<?php echo (int) $id; ?>" <?php if ($f['clientDesk']===(string) $id) echo 'selected'; ?>><?php echo $e($name); ?></option>
+        <?php endforeach; ?></select></div>
+        <?php else: foreach (array('recruiter'=>$f['view']==='outcomes'?'Event actor':($f['view']==='activity'?'Recorded by':'Recruiter'),'desk'=>'Job desk') as $key=>$label): ?>
         <div class="col-6 col-md"><label class="form-label small mb-1" for="ops-<?php echo $key; ?>"><?php echo $label; ?></label><select id="ops-<?php echo $key; ?>" name="<?php echo $key; ?>" class="form-select form-select-sm"><option value="all">All available</option>
         <?php foreach ($op['choices'][$key] as $id=>$name): ?><option value="<?php echo (int) $id; ?>" <?php if ($f[$key] !== 'all' && (int) $f[$key] === (int) $id) echo 'selected'; ?>><?php echo $e($key === 'desk' ? $deskLabel($name) : $name); ?></option><?php endforeach; ?>
 </select></div>
-        <?php endforeach; ?>
+        <?php endforeach; endif; ?>
         <div class="col-12 col-md-auto"><button class="btn btn-sm btn-success" type="submit">Apply filters</button></div>
     </div>
 </form>
 <nav class="d-flex flex-wrap gap-2 mb-2" aria-label="Operational reports">
-<?php foreach (array('overview'=>'Overview','activity'=>'Activity & Engagement','jobs'=>'Desk Workload','tasks'=>'Follow-up & Candidate Care','warnings'=>'Warnings & Follow-up','outcomes'=>'Recruitment Progress & Outcomes','conversion'=>'Candidate Progress & Conversion') as $view=>$label): ?>
-<a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url(array('view'=>$view,'page'=>'1','recruiter'=>in_array($view,array('outcomes','conversion'),true) || in_array($f['view'],array('outcomes','conversion'),true) ? 'all' : $f['recruiter'],'desk'=>in_array($view,array('outcomes','conversion'),true) || in_array($f['view'],array('outcomes','conversion'),true) ? 'all' : $f['desk']))); ?>"><?php echo $label; ?></a>
+<?php foreach (array('overview'=>'Overview','activity'=>'Activity & Engagement','jobs'=>'Desk Workload','tasks'=>'Follow-up & Candidate Care','warnings'=>'Warnings & Follow-up','outcomes'=>'Recruitment Progress & Outcomes','conversion'=>'Candidate Progress & Conversion',
+    'coverage'=>'Client Relationship Coverage','business'=>'Business Development and Client Pipeline') as $view=>$label):
+    $reset = array('outcomes','conversion','coverage','business');
+    $nav = array('view'=>$view,'page'=>'1',
+        'recruiter'=>in_array($view,$reset,true) || in_array($f['view'],$reset,true) ? 'all' : $f['recruiter'],
+        'desk'=>in_array($view,$reset,true) || in_array($f['view'],$reset,true) ? 'all' : $f['desk']);
+    if ($view !== $f['view']) $nav += array('clientScope'=>null,'clientDesk'=>null,'clientMetric'=>null);
+?>
+<a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url($nav)); ?>"><?php echo $label; ?></a>
 <?php endforeach; ?>
 </nav>
-<?php if ($f['view']==='conversion'): include __DIR__ . '/Conversion.tpl'; elseif ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
+<?php if ($client): include __DIR__ . '/ClientOperations.tpl'; elseif ($f['view']==='conversion'): include __DIR__ . '/Conversion.tpl'; elseif ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
 <div class="row g-2 mb-2">
 <?php foreach (array('activity'=>'Recorded activity','tasks'=>'Outstanding tasks','jobs'=>'Active Job Orders','warnings'=>'Records needing attention') as $key=>$label): ?>
 <div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body py-2 px-3"><div class="small"><?php echo $label; ?></div><div class="h4 mb-0"><?php if ($op['available'][$key]): ?><a href="<?php echo Template::escapeAttr($url(array('view'=>$key,'page'=>'1'))); ?>"><?php echo $value($key); ?></a><?php else: ?>N/A<?php endif; ?></div>

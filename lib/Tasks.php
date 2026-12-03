@@ -214,7 +214,7 @@ class Tasks
     }
 
     /** Apply the existing parent and pipeline checks once per batch. */
-    private function readableBatch($rows)
+    private function readableBatch($rows, $reportJobs = null)
     {
         $result = array();
         $parents = array();
@@ -234,22 +234,25 @@ class Tasks
                 ' FROM ' . $table . ' WHERE ' . $table . '_id IN (' . implode(',', array_unique($ids[$type])) . ')');
             $parents[$type] = array_column($records, null, 'id');
         }
-        $pipelines = (new Pipelines())->getAccessMap($pipelineIDs);
+        $pipelines = (new Pipelines())->getAccessMap($pipelineIDs, $reportJobs);
         foreach ($rows as $row)
-            if ($this->canRead($row, $parents, $pipelines)) $result[] = $row;
+            if ($this->canRead($row, $parents, $pipelines) &&
+                ($reportJobs === null || $row['dataItemType'] != DATA_ITEM_JOBORDER ||
+                    $reportJobs->passesReportShowHook($row['dataItemID']))) $result[] = $row;
         return $result;
     }
 
     /** Stream current open work without collecting an unscoped Task list. */
-    public function getOperationsRows()
+    public function getOperationsRows($reportJobs = null)
     {
         if (!$this->hasAccess('tasks.list', ACCESS_LEVEL_READ) || !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ)) return;
         $after = 0;
         do
         {
             $rows = $this->_db->getAllAssoc($this->selectSQL() . " WHERE status IN ('open','in_progress') AND task_id > " .
-                $after . ' ORDER BY task_id LIMIT 200');
-            foreach ($this->readableBatch($rows) as $row) yield $row;
+                $after . ($reportJobs === null ? '' : " AND data_item_type = " . DATA_ITEM_JOBORDER . " AND purpose = 'job_follow_up'") .
+                ' ORDER BY task_id LIMIT 200');
+            foreach ($this->readableBatch($rows, $reportJobs) as $row) yield $row;
             if ($rows) $after = (int) end($rows)['taskID'];
         } while (count($rows) === 200);
     }
@@ -515,7 +518,7 @@ class Tasks
      * Contact parents). Authorise before returning rows or counts;
      * a future DataGrid must not paginate the unscoped intermediate result.
      */
-    public function getAll($filters = array())
+    public function getAll($filters = array(), $reportJobs = null)
     {
         if (!is_array($filters)) throw new InvalidArgumentException('Invalid Task filters.');
         $where = array('1 = 1');
@@ -567,6 +570,7 @@ class Tasks
             throw new InvalidArgumentException('Specify both Task parent type and ID.');
         if (!$this->hasAccess('tasks.list', ACCESS_LEVEL_READ) || !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ)) return array();
         $rows = $this->_db->getAllAssoc($this->selectSQL() . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY due_date IS NULL, due_date, task_id');
+        if ($reportJobs !== null) return $this->readableBatch($rows, $reportJobs);
         return array_values(array_filter($rows, fn($row) => $this->canRead($row)));
     }
 

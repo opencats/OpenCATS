@@ -103,19 +103,38 @@ class Companies
             'activity.listByViewDataGrid') as $action)
             if ($_SESSION['CATS']->getAccessLevel($action) < ACCESS_LEVEL_READ) return array();
 
+        return $this->assessRelationships($companyID, $oversight);
+    }
+
+    /** Read the eligible population for R05 before applying its owner/Desk filters. */
+    public function getRelationshipCoverage(JobOrders $reportJobs, $today)
+    {
+        if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() ||
+            $_SESSION['CATS']->getUserID() <= 0 ||
+            $_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ ||
+            $_SESSION['CATS']->getAccessLevel('companies.show') < ACCESS_LEVEL_READ) return array();
+        return $this->assessRelationships(null, false, $reportJobs, $today);
+    }
+
+    private function assessRelationships($companyID, $oversight, $reportJobs = null, $today = null)
+    {
         include_once(LEGACY_ROOT . '/lib/Tasks.php');
         include_once(LEGACY_ROOT . '/lib/ActivityEntries.php');
+        $can = fn($action) => $_SESSION['CATS']->getAccessLevel($action) >= ACCESS_LEVEL_READ;
+        $contactAvailable = $can('contacts.show') && $can('activity.listByViewDataGrid');
+        $tasksAvailable = $can('contacts.show') && $can('tasks.list') && $can('tasks.show');
         $settings = new CompanySettings();
         $policy = $settings->getAttention();
         $labels = $settings->getAll();
         $companies = $this->_db->getAllAssoc('SELECT company.company_id AS companyID,
             company.name, company.owner, company.commercial_tier AS commercialTier,
-            company.relationship_status AS relationshipStatus FROM company
+            company.relationship_status AS relationshipStatus' . ($reportJobs ? ', user.desk_id AS desk' : '') . ' FROM company
             INNER JOIN user ON user.user_id = company.owner
-            WHERE ' . ($oversight ? 'company.company_id = ' . (int) $companyID :
-                'company.owner = ' . (int) $_SESSION['CATS']->getUserID()) .
+            WHERE ' . ($reportJobs ? '1=1' : ($oversight ? 'company.company_id = ' . (int) $companyID :
+                'company.owner = ' . (int) $_SESSION['CATS']->getUserID())) .
             ' AND user.access_level > ' . ACCESS_LEVEL_DISABLED .
-            ($companyID === null ? '' : ' AND company.company_id = ' . (int) $companyID));
+            ($companyID === null ? '' : ' AND company.company_id = ' . (int) $companyID) .
+            ($reportJobs ? ' ORDER BY company.company_id' : ''));
         $eligible = array();
         foreach ($companies as $company)
         {
@@ -128,12 +147,12 @@ class Companies
         }
         if (!$eligible) return array();
         $ids = array_keys($eligible);
-        $contacts = $this->_db->getAllAssoc('SELECT contact_id AS contactID, company_id AS companyID
-            FROM contact WHERE left_company = 0 AND company_id IN (' . implode(',', $ids) . ')');
+        $contacts = $tasksAvailable ? $this->_db->getAllAssoc('SELECT contact_id AS contactID, company_id AS companyID
+            FROM contact WHERE left_company = 0 AND company_id IN (' . implode(',', $ids) . ')') : array();
         $contactCompanies = array_column($contacts, 'companyID', 'contactID');
         // One SQL-filtered collection; existing Tasks::canRead also checks pipeline context.
-        $tasks = (new Tasks())->getAll(array('relationshipCompanyIDs' => $ids,
-            'openOnly' => true, 'purpose' => 'relationship_follow_up'));
+        $tasks = $tasksAvailable ? (new Tasks())->getAll(array('relationshipCompanyIDs' => $ids,
+            'openOnly' => true, 'purpose' => 'relationship_follow_up'), $reportJobs) : array();
         $byCompany = array();
         foreach ($tasks as $task)
         {
@@ -141,9 +160,10 @@ class Companies
                 ($contactCompanies[$task['dataItemID']] ?? null);
             if ($companyID !== null && isset($eligible[$companyID])) $byCompany[$companyID][] = $task;
         }
-        $lastContacts = (new ActivityEntries())->getRelationshipContactDates($ids);
-        $today = DateUtility::getAdjustedDate('Y-m-d');
+        $lastContacts = $contactAvailable ? (new ActivityEntries())->getRelationshipContactDates($ids, $reportJobs) : array();
+        $today ??= DateUtility::getAdjustedDate('Y-m-d');
         $todayDate = new DateTimeImmutable($today);
+        $sessionOffset = $reportJobs ? (int) ($_SESSION['CATS']->getTimeZoneOffset() * 3600) : 0;
         $results = array();
         foreach ($eligible as $id => $company)
         {
@@ -164,9 +184,21 @@ class Companies
             }
             if (!$commitments) $reasons['no_next_action'] = true;
             $lastContact = $lastContacts[$id] ?? null;
-            $contactDate = $lastContact === null ? null : DateUtility::getAdjustedDate('Y-m-d', strtotime($lastContact));
+            $contactDate = $lastContact === null ? null : ($reportJobs ?
+                date('Y-m-d', strtotime($lastContact) + $sessionOffset) :
+                DateUtility::getAdjustedDate('Y-m-d', strtotime($lastContact)));
             $age = $contactDate === null ? null : (int) (new DateTimeImmutable($contactDate))->diff($todayDate)->format('%r%a');
             if ($age === null || $age > $company['reviewDays']) $reasons['stale_relationship'] = true;
+            if ($reportJobs)
+            {
+                $results[] = $company + array('contactDate'=>$contactDate,
+                    'withinPolicy'=>$contactAvailable ? !isset($reasons['stale_relationship']) : null,
+                    'stale'=>$contactAvailable ? isset($reasons['stale_relationship']) : null,
+                    'noContact'=>$contactAvailable ? $lastContact === null : null,
+                    'nextAction'=>$tasksAvailable ? (bool) $commitments : null,
+                    'overdue'=>$tasksAvailable ? isset($reasons['overdue_task']) : null);
+                continue;
+            }
             $ordered = array();
             foreach (array('overdue_task', 'due_today', 'no_next_action', 'stale_relationship', 'upcoming') as $reason)
                 if (isset($reasons[$reason])) $ordered[] = $reason;
@@ -188,7 +220,7 @@ class Companies
             $company['sortDate'] = $dueDates[$ordered[0]] ?? $contactDate ?? '';
             $results[] = $company;
         }
-        usort($results, array(self::class, 'compareRelationshipAttention'));
+        if (!$reportJobs) usort($results, array(self::class, 'compareRelationshipAttention'));
         return $results;
     }
 

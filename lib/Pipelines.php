@@ -765,6 +765,8 @@ class Pipelines
         if (isset($options['milestone'])) $where .= ' AND h.status_to=' . $options['milestone'];
         if (isset($options['desk'])) $where .= ' AND COALESCE(j.desk_id,0)=' . $options['desk'];
         $summary = ($options['summary'] ?? false) === true;
+        $reportJobs = $options['reportJobs'] ?? null;
+        $responsibility = $reportJobs === null ? '' : ', j.recruiter AS recruiter, j.owner AS owner';
         $after = array(0,0,0);
         do
         {
@@ -773,12 +775,13 @@ class Pipelines
                 MIN(h.date) AS firstRecorded,
                 DATE(DATE_ADD(MIN(h.date), INTERVAL " . $offset . " SECOND)) AS sourceDate,
                 COUNT(*) AS repeats, CONCAT_WS(' ',c.first_name,c.last_name) AS title,
-                j.title AS jobTitle, j.desk_id AS desk, j.is_speculative AS isSpeculative
+                j.title AS jobTitle, j.desk_id AS desk, j.is_speculative AS isSpeculative" . $responsibility . "
                 FROM candidate_joborder_status_history h
                 INNER JOIN candidate c ON c.candidate_id=h.candidate_id
                 INNER JOIN joborder j ON j.joborder_id=h.joborder_id
                 WHERE " . $where . ($paged || $summary ? '' : ' AND (h.candidate_id,h.joborder_id,h.status_to) > (' . implode(',', $after) . ')') . '
-                GROUP BY h.candidate_id,h.joborder_id,h.status_to,c.first_name,c.last_name,j.title,j.desk_id,j.is_speculative';
+                GROUP BY h.candidate_id,h.joborder_id,h.status_to,c.first_name,c.last_name,j.title,j.desk_id,j.is_speculative' .
+                ($responsibility === '' ? '' : ', j.recruiter, j.owner');
             if ($summary)
             {
                 // Aggregate the date-bounded pair population once, rather than regrouping it for every page.
@@ -793,7 +796,7 @@ class Pipelines
             foreach ($rows as $row)
             {
                 $after = array((int) $row['candidateID'],(int) $row['jobID'],(int) $row['milestone']);
-                yield $row;
+                if ($reportJobs === null || $reportJobs->passesReportShowHook($row['jobID'])) yield $row;
             }
         } while (!$paged && count($rows) === 200);
     }
@@ -867,7 +870,7 @@ class Pipelines
     }
 
     /** Batch form of canAccess for bounded model collections; no cached permissions. */
-    public function getAccessMap($ids)
+    public function getAccessMap($ids, $reportJobs = null)
     {
         if ($_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
             $_SESSION['CATS']->getAccessLevel('joborders.show') < ACCESS_LEVEL_READ) return array();
@@ -878,13 +881,14 @@ class Pipelines
         {
             $rows = $this->_db->getAllAssoc('SELECT candidate_joborder.candidate_joborder_id AS id,
                 candidate.candidate_id AS candidateID, candidate.is_admin_hidden AS isAdminHidden,
-                joborder.is_admin_hidden AS isJobOrderAdminHidden
+                joborder.is_admin_hidden AS isJobOrderAdminHidden, joborder.joborder_id AS jobID
                 FROM candidate_joborder
                 INNER JOIN candidate ON candidate.candidate_id = candidate_joborder.candidate_id
                 INNER JOIN joborder ON joborder.joborder_id = candidate_joborder.joborder_id
                 WHERE candidate_joborder.candidate_joborder_id IN (' . implode(',', $chunk) . ')');
             foreach ($rows as $record)
-                $access[$record['id']] = $this->canAccessRecord($record);
+                $access[$record['id']] = $this->canAccessRecord($record) &&
+                    ($reportJobs === null || $reportJobs->passesReportShowHook($record['jobID']));
         }
         return $access;
     }

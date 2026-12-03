@@ -19,6 +19,22 @@ include_once(LEGACY_ROOT . '/lib/JobOrderStatuses.php');
  */
 class Statistics
 {
+    private const CLIENT_REPORT_METRICS = array(
+        'coverage'=>array(
+            'Current relationship coverage'=>array('companies'=>'Eligible companies', 'withinPolicy'=>'Within contact policy',
+                'nextAction'=>'Qualifying next action', 'overdue'=>'Overdue follow-up', 'stale'=>'Stale',
+                'noContact'=>'No recorded meaningful contact'),
+            'Selected-period client activity'=>array('clientActivity'=>'Recorded activities')),
+        'business'=>array(
+            'Client engagement in the period'=>array('calls'=>'Call attempts', 'conversations'=>'Recorded conversations',
+                'meetings'=>'Recorded meetings'),
+            'Requirements and instructions in the period'=>array('identified'=>'Requirements identified',
+                'qualified'=>'Qualifications recorded', 'instructions'=>'Effective instructions acquired'),
+            'Identified requirement conversion'=>array('cohort'=>'Eligible identified requirements'),
+            'Current active Job coverage'=>array('activeJobs'=>'Active Jobs', 'jobFollowUp'=>'Jobs with a dated open follow-up'),
+            'Recruitment outcomes in the period'=>array('submissions'=>'Submissions recorded', 'interviews'=>'Interview stage recorded',
+                'offers'=>'Offers recorded', 'placements'=>'Placements recorded')));
+
     private $_db;
     private $_timeZoneOffset;
 
@@ -38,14 +54,22 @@ class Statistics
         $filters = array('range' => 'month', 'start' => '', 'end' => '', 'recruiter' => 'all',
             'desk' => 'all', 'view' => 'overview', 'page' => '1', 'comparisonPage' => '1',
             'progress'=>'all', 'milestone'=>'submissions', 'outcomeSort'=>'date', 'outcomeDirection'=>'desc');
+        $clientView = self::CLIENT_REPORT_METRICS[is_string($input['view'] ?? null) ? $input['view'] : ''] ?? null;
+        if ($clientView)
+            $filters += array('clientScope'=>'mine', 'clientDesk'=>'auto', 'clientMetric'=>array_key_first(reset($clientView)));
         foreach ($filters as $key => $default)
         {
             if (isset($input[$key]) && !is_string($input[$key])) throw new InvalidArgumentException('Invalid reporting filter.');
             if (isset($input[$key])) $filters[$key] = $input[$key];
         }
         if (!in_array($filters['range'], array('week','month','quarter','custom'), true) ||
-            !in_array($filters['view'], array('overview','activity','jobs','tasks','warnings','outcomes','conversion'), true))
+            (!$clientView && !in_array($filters['view'], array('overview','activity','jobs','tasks','warnings','outcomes','conversion'), true)))
             throw new InvalidArgumentException('Invalid reporting selection.');
+        if ($clientView && (!in_array($filters['clientScope'], array('mine','desk','everything'), true) ||
+            ($filters['clientDesk'] !== 'auto' && (!preg_match('/^(0|[1-9][0-9]{0,9})$/D', $filters['clientDesk']) ||
+                $filters['clientDesk'] > 2147483647)) ||
+            !isset(array_merge(...array_values($clientView))[$filters['clientMetric']])))
+            throw new InvalidArgumentException('Invalid client reporting selection.');
         if (!in_array($filters['milestone'], array('submissions','interviews','offers','placements'), true) ||
             !in_array($filters['outcomeSort'], array('date','candidate','job','repeats'), true) ||
             !in_array($filters['outcomeDirection'], array('asc','desc'), true))
@@ -57,7 +81,9 @@ class Statistics
                 (!preg_match('/^(0|[1-9][0-9]*)$/D', $filters[$field]) || strlen($filters[$field]) > 10 || $filters[$field] > 2147483647))
                 throw new InvalidArgumentException('Invalid reporting scope.');
         if ($filters['page'] === '0' || $filters['comparisonPage'] === '0') throw new InvalidArgumentException('Invalid reporting page.');
-        $today = new DateTimeImmutable(DateUtility::getAdjustedDate('Y-m-d'));
+        $today = new DateTimeImmutable($clientView ?
+            date('Y-m-d', time() + (int) ($_SESSION['CATS']->getTimeZoneOffset() * 3600)) :
+            DateUtility::getAdjustedDate('Y-m-d'));
         if ($filters['range'] !== 'custom')
         {
             $filters['end'] = $today->format('Y-m-d');
@@ -109,6 +135,7 @@ class Statistics
             throw new RuntimeException('Reports unavailable.');
         $actor = $this->_db->getAssoc('SELECT access_level FROM user WHERE user_id = ' . (int) $_SESSION['CATS']->getUserID());
         if (!$actor || $actor['access_level'] <= ACCESS_LEVEL_DISABLED) throw new RuntimeException('Reports unavailable.');
+        if (isset(self::CLIENT_REPORT_METRICS[$filters['view']])) return $this->getClientOperations($filters);
         if ($filters['view'] === 'conversion')
         {
             $conversion = $this->getCandidateConversion($filters);
@@ -334,6 +361,232 @@ class Statistics
             'trend'=>$trend, 'comparison'=>$comparison, 'oversight'=>$oversight, 'dispositions'=>array_map('count',$dispositions),
             'reviewActions'=>$oversight ? $reviewActions : null, 'repeatedReviews'=>$oversight ? $repeatedReviews : null, 'jobsAtRisk'=>count($warningJobs),
             'outcomes'=>$filters['view']==='overview' ? $this->getRecruitmentOutcomes($filters) : null);
+    }
+
+    private function getClientOperations($filters)
+    {
+        $coverage = $filters['view'] === 'coverage';
+        $groups = self::CLIENT_REPORT_METRICS[$filters['view']];
+        $metrics = array_merge(...array_values($groups));
+        $can = fn($action) => $_SESSION['CATS']->getAccessLevel($action) >= ACCESS_LEVEL_READ;
+        $viewer = (int) $_SESSION['CATS']->getUserID();
+        $now = time();
+        $offset = (int) ($this->_timeZoneOffset * 3600);
+        $asOf = date('Y-m-d', $now + $offset);
+        $users = array_column($this->_db->getAllAssoc("SELECT user_id, desk_id,
+            COALESCE(NULLIF(TRIM(CONCAT_WS(' ',first_name,last_name)), ''), NULLIF(user_name, '')) AS name
+            FROM user"), null, 'user_id');
+        $deskNames = array_column((new Desks())->getAll(true), 'name', 'deskID');
+        $deskNames[0] = 'Unassigned Desk';
+        $deskName = fn($desk) => $desk === null ? 'Unknown' : ($deskNames[$desk] ?? ('Former Desk #' . $desk));
+        $userName = fn($id, $current = false) => $id > 0 ?
+            ($users[$id]['name'] ?? ($current ? 'Unassigned' : 'Former user #' . (int) $id)) :
+            ($current ? 'Unassigned' : 'Unknown');
+        $actorDesk = fn($id) => isset($users[(int) $id]) ? max(0, (int) $users[(int) $id]['desk_id']) : null;
+        $myDesk = $actorDesk($viewer) ?? 0;
+        $selectedDesk = $filters['clientDesk'] === 'auto' ? $myDesk : (int) $filters['clientDesk'];
+        $scope = $filters['clientScope'];
+
+        $canCompany = $can('companies.show');
+        $canContacts = $can('contacts.show');
+        $canActivity = $canCompany && $can('activity.listByViewDataGrid');
+        $canTasks = $can('tasks.list') && $can('tasks.show');
+        $canJobs = $can('joborders.list') && $can('joborders.show');
+        $canRequirements = $canCompany && $can('joborders.show');
+        $totals = array_fill_keys(array_keys($metrics), null);
+        $outcomeKeys = array(PIPELINE_STATUS_SUBMITTED=>'submissions', PIPELINE_STATUS_INTERVIEWING=>'interviews',
+            PIPELINE_STATUS_OFFERED=>'offers', PIPELINE_STATUS_PLACED=>'placements');
+        if ($coverage)
+        {
+            $available = array('companies'=>$canCompany, 'clientActivity'=>$canActivity,
+                'withinPolicy'=>$canActivity && $canContacts, 'stale'=>$canActivity && $canContacts,
+                'noContact'=>$canActivity && $canContacts, 'nextAction'=>$canCompany && $canContacts && $canTasks,
+                'overdue'=>$canCompany && $canContacts && $canTasks);
+        }
+        else
+        {
+            $available = array('calls'=>$canActivity,'conversations'=>$canActivity,'meetings'=>$canActivity,
+                'identified'=>$canRequirements,'qualified'=>$canRequirements,'instructions'=>$canRequirements,
+                'cohort'=>$canRequirements,'activeJobs'=>$canJobs,'jobFollowUp'=>$canJobs && $canTasks);
+            $statuses = array_column((new Pipelines())->getStatuses(), 'status', 'statusID');
+            foreach ($outcomeKeys as $id=>$key)
+                $available[$key] = isset($statuses[$id]) && $can('candidates.show') && $can('joborders.show');
+        }
+        foreach ($available as $key=>$readable)
+            if ($readable) $totals[$key] = 0;
+
+        $details = $lastPage = $desks = array();
+        $linked = 0;
+        $metric = $filters['clientMetric'];
+        $pageStart = ((int) $filters['page'] - 1) * 25;
+        $add = function ($key, $actor, $desk, $row) use (&$totals, &$desks, &$details, &$lastPage, $scope,
+            $selectedDesk, $viewer, $metric, $pageStart, $deskName) {
+            if ($totals[$key] === null) return false;
+            if ($desk !== null) $desks[$desk] = $deskName($desk);
+            if (($scope === 'mine' && (int) $actor !== $viewer) ||
+                ($scope === 'desk' && $desk !== $selectedDesk)) return false;
+            $index = $totals[$key]++;
+            if ($key === $metric)
+            {
+                if ($index % 25 === 0) $lastPage = array();
+                $lastPage[] = $row;
+                if ($index >= $pageStart && $index < $pageStart + 25) $details[] = $row;
+            }
+            return true;
+        };
+
+        $jobs = new JobOrders();
+        $indexURL = CATSUtility::getIndexName();
+        $companyURL = fn($id) => $indexURL . '?m=companies&a=show&companyID=' . (int) $id;
+        $jobURL = fn($id) => $indexURL . '?m=joborders&a=show&jobOrderID=' . (int) $id;
+        $accounts = array();
+        if ($coverage)
+        {
+            foreach ((new Companies())->getRelationshipCoverage($jobs, $asOf) as $company)
+            {
+                $accounts[$company['companyID']] = $company;
+                $desk = max(0, (int) $company['desk']);
+                $row = array('title'=>$company['name'], 'url'=>$companyURL($company['companyID']),
+                    'date'=>$company['contactDate'] ?? ($company['noContact'] === null ? 'N/A' : 'None recorded'),
+                    'facts'=>array('Current owner'=>$userName($company['owner'], true), 'Owner’s current Desk'=>$deskName($desk),
+                        'Tier'=>$company['tierLabel'], 'Contact policy'=>$company['reviewDays'] . ' days'));
+                foreach (array('withinPolicy'=>'Within contact policy','nextAction'=>'Qualifying next action',
+                    'overdue'=>'Overdue follow-up','stale'=>'Stale','noContact'=>'No recorded meaningful contact') as $key=>$label)
+                    $row['facts'][$label] = $company[$key] === null ? 'N/A' : ($company[$key] ? 'Yes' : 'No');
+                $add('companies', $company['owner'], $desk, $row);
+                foreach (array('withinPolicy','nextAction','overdue','stale','noContact') as $key)
+                    if ($company[$key]) $add($key, $company['owner'], $desk, $row);
+            }
+        }
+        if ($canActivity) foreach ((new ActivityEntries())->getOperationsRows($filters['start'], $filters['end'], $jobs) as $activity)
+        {
+            $account = $accounts[$activity['companyID']] ?? null;
+            if ($coverage && !$account) continue;
+            $type = (int) $activity['type'];
+            $actor = $activity['actor'];
+            $desk = $coverage ? max(0, (int) $account['desk']) : $actorDesk($actor);
+            $companySubject = (int) $activity['dataItemType'] === DATA_ITEM_COMPANY;
+            $url = $companySubject ? $companyURL($activity['dataItemID']) :
+                $indexURL . '?m=contacts&a=show&contactID=' . (int) $activity['dataItemID'] . '#activityType' . (int) $activity['id'];
+            $row = array('title'=>$activity['title'], 'url'=>$url, 'date'=>$activity['sourceDate'], 'type'=>$type,
+                'facts'=>array('Recorded by'=>$userName($actor)));
+            if ($coverage)
+            {
+                $row['facts'] += array('Current Company owner'=>$userName($account['owner'], true),
+                    'Owner’s current Desk'=>$deskName($desk));
+                $add('clientActivity', $account['owner'], $desk, $row);
+                continue;
+            }
+            $row['facts']['Recorder’s current Desk'] = $deskName($desk);
+            if (in_array($type, array(ACTIVITY_CALL,ACTIVITY_CALL_TALKED,ACTIVITY_CALL_LVM,ACTIVITY_CALL_MISSED), true))
+                $add('calls', $actor, $desk, $row);
+            if ($type === ACTIVITY_CALL_TALKED) $add('conversations', $actor, $desk, $row);
+            if ($type === ACTIVITY_MEETING) $add('meetings', $actor, $desk, $row);
+        }
+
+        if (!$coverage)
+        {
+            if ($canRequirements)
+            {
+                $from = date('Y-m-d H:i:s', strtotime($filters['start']) - $offset);
+                $until = date('Y-m-d H:i:s', strtotime($filters['end'] . ' +1 day') - $offset);
+                $periodDate = function ($stamp) use ($from, $until, $offset, $now) {
+                    if (!DateUtility::isValidDatabaseDateTime($stamp) || $stamp < $from || $stamp >= $until ||
+                        strtotime($stamp) > $now) return null;
+                    return date('Y-m-d', strtotime($stamp) + $offset);
+                };
+                include_once(LEGACY_ROOT . '/lib/RecruitmentRequirements.php');
+                foreach ((new RecruitmentRequirements())->getOperationsRows($from, $until, $filters['start'], $filters['end'], $jobs) as $req)
+                {
+                    $identified = $periodDate($req['identified_at']);
+                    $qualified = $periodDate($req['qualified_at']);
+                    $date = $req['instruction_date'];
+                    $effective = $req['disposition'] === 'instructed' && $req['joborder_id'] &&
+                        DateUtility::isValidDatabaseDateTime($date . ' 00:00:00') && $date > '1000-01-01';
+                    $neverInstructed = in_array($req['disposition'], array('open','closed'), true) &&
+                        !$req['joborder_id'] && !$date && !$req['acquirer'] && !$req['instruction_request'] &&
+                        empty($req['everInstructed']);
+                    $originator = $req['originator'];
+                    $qualifier = $req['qualificationOperator'] ?? null;
+                    $acquirer = $req['acquirer'];
+                    $id = (int) $req['requirement_id'];
+                    $row = array('title'=>$req['brief'],
+                        'url'=>$companyURL($req['company_id']) . ($id < 2147483647 ? '&beforeRequirement=' . ($id + 1) : '') .
+                            '&requirementView=details&selectedRequirement=' . $id . '#requirement-' . $id,
+                        'facts'=>array('Originator'=>$userName($originator),'Identification recorded by'=>$userName($req['identificationOperator'] ?? null)));
+                    if ($req['qualified_at']) $row['facts']['Qualification recorded by'] = $userName($qualifier);
+                    if ($effective && $date <= $asOf)
+                    {
+                        $row['facts'] += array('Instruction acquirer'=>$userName($acquirer),
+                            'Effective instruction recorded by'=>$userName($req['instructionOperator'] ?? null),
+                            'Current Job owner'=>$userName($req['jobOwner'], true),
+                            'Current Job recruiter'=>$userName($req['jobRecruiter'], true),
+                            'Current Job Desk'=>$deskName(max(0, (int) $req['jobDesk'])));
+                        $row['jobURL'] = $jobURL($req['joborder_id']);
+                        $row['jobTitle'] = $req['jobTitle'];
+                        if ($date >= $filters['start'] && $date <= $filters['end'])
+                            $add('instructions', $acquirer, $actorDesk($acquirer), $row + array('date'=>$date));
+                    }
+                    if ($identified)
+                    {
+                        $row['date'] = $identified;
+                        $add('identified', $originator, $actorDesk($originator), $row);
+                        if ($neverInstructed || ($effective && $date >= $identified))
+                        {
+                            $won = $effective && $date <= $asOf;
+                            $cohortRow = $row;
+                            $cohortRow['facts']['Linked instruction by cutoff'] = $won ? $date : 'None';
+                            if ($add('cohort', $originator, $actorDesk($originator), $cohortRow) && $won) ++$linked;
+                        }
+                    }
+                    if ($qualified)
+                    {
+                        $row['date'] = $qualified;
+                        $add('qualified', $qualifier, $actorDesk($qualifier), $row);
+                    }
+                }
+            }
+            if ($canJobs)
+            {
+                $followUps = array();
+                if ($canTasks) foreach ((new Tasks())->getOperationsRows($jobs) as $task)
+                    if (DateUtility::isValidDatabaseDateTime(($task['dueDate'] ?? '') . ' 00:00:00'))
+                        $followUps[$task['dataItemID']] = true;
+                foreach ($jobs->getOperationsRows(true) as $job)
+                {
+                    if (!$jobs->passesReportShowHook($job['id'])) continue;
+                    $covered = isset($followUps[$job['id']]);
+                    $desk = max(0, (int) $job['desk']);
+                    $row = array('title'=>$job['title'],'url'=>$jobURL($job['id']), 'date'=>$asOf,
+                        'facts'=>array('Current recruiter'=>$userName($job['actor'], true), 'Current owner'=>$userName($job['owner'], true),
+                            'Current Job Desk'=>$deskName($desk),'Dated open Job follow-up'=>$canTasks ? ($covered ? 'Yes' : 'No') : 'N/A'));
+                    $add('activeJobs', $job['actor'], $desk, $row);
+                    if ($covered) $add('jobFollowUp', $job['actor'], $desk, $row);
+                }
+            }
+            if (array_filter(array_intersect_key($available, array_flip($outcomeKeys))))
+            {
+                foreach ((new Pipelines())->getOutcomeRows($filters['start'], $filters['end'], array('reportJobs'=>$jobs)) as $row)
+                {
+                    $desk = max(0, (int) $row['desk']);
+                    $add($outcomeKeys[(int) $row['milestone']], $row['recruiter'], $desk, array(
+                        'title'=>$row['title'],'url'=>$indexURL . '?m=candidates&a=show&candidateID=' . (int) $row['candidateID'],
+                        'jobURL'=>$jobURL($row['jobID']),'jobTitle'=>$row['jobTitle'],'date'=>$row['sourceDate'],
+                        'facts'=>array('Milestone contributor'=>'Unknown', 'Current Job recruiter'=>$userName($row['recruiter'], true),
+                            'Current Job owner'=>$userName($row['owner'], true), 'Current Job Desk'=>$deskName($desk))));
+                }
+            }
+        }
+
+        if ($scope === 'desk' && $filters['clientDesk'] !== 'auto' && !isset($desks[$selectedDesk]))
+            throw new InvalidArgumentException('Client report Desk unavailable.');
+        asort($desks);
+        $pager = new Pager($totals[$metric] ?? 0, 25, (int) $filters['page']);
+        $filters['page'] = (string) $pager->getCurrentPage();
+        return array('filters'=>$filters, 'client'=>array('groups'=>$groups, 'metrics'=>$metrics, 'totals'=>$totals,
+            'deskChoices'=>$desks, 'myDesk'=>$deskName($myDesk), 'selectedDesk'=>$deskName($selectedDesk), 'asOf'=>$asOf,
+            'linked'=>$linked, 'rate'=>($totals['cohort'] ?? 0) > 0 ? 100 * $linked / $totals['cohort'] : null,
+            'details'=>$details ?: $lastPage, 'pager'=>$pager, 'canContacts'=>$canContacts));
     }
 
     /** R03: matched submission population, fixed 90-day window, one request cutoff. */

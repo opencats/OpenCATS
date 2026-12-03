@@ -122,13 +122,15 @@ class ActivityEntries
 
 
     /** Recorded Activity, credited to entered_by; date boundaries use the session offset. */
-    public function getOperationsRows($start, $end)
+    public function getOperationsRows($start, $end, $clientReportJobs = null)
     {
         foreach (array($start, $end) as $date)
             if (!is_string($date) || !DateUtility::isValidDatabaseDateTime($date . ' 00:00:00'))
                 throw new InvalidArgumentException('Invalid Activity period.');
         if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() || $_SESSION['CATS']->getUserID() <= 0 ||
             $_SESSION['CATS']->getAccessLevel('activity.listByViewDataGrid') < ACCESS_LEVEL_READ) return;
+        if ($clientReportJobs && ($_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ ||
+            $_SESSION['CATS']->getAccessLevel('companies.show') < ACCESS_LEVEL_READ)) return;
         $offset = (float) $_SESSION['CATS']->getTimeZoneOffset();
         $from = date('Y-m-d H:i:s', strtotime($start . ' 00:00:00') - (int) ($offset * 3600));
         $until = date('Y-m-d H:i:s', strtotime($end . ' 00:00:00 +1 day') - (int) ($offset * 3600));
@@ -140,16 +142,24 @@ class ActivityEntries
                 j.desk_id AS desk, DATE(DATE_ADD(a.date_occurred, INTERVAL " . (int) ($offset * 3600) . " SECOND)) AS sourceDate,
                 CASE a.data_item_type WHEN 100 THEN CONCAT_WS(' ',c.first_name,c.last_name)
                     WHEN 200 THEN co.name WHEN 300 THEN CONCAT_WS(' ',ct.first_name,ct.last_name)
-                    WHEN 400 THEN j.title END AS title
+                    WHEN 400 THEN j.title END AS title" . ($clientReportJobs ?
+                    ', COALESCE(co.company_id,client.company_id) AS companyID' : '') . "
                 FROM activity a
                 LEFT JOIN candidate c ON a.data_item_type=100 AND c.candidate_id=a.data_item_id
                 LEFT JOIN company co ON a.data_item_type=200 AND co.company_id=a.data_item_id
                 LEFT JOIN contact ct ON a.data_item_type=300 AND ct.contact_id=a.data_item_id
-                LEFT JOIN joborder j ON j.joborder_id=a.joborder_id
-                WHERE " . $this->readableSourceSQL() . "
+                LEFT JOIN joborder j ON j.joborder_id=a.joborder_id" . ($clientReportJobs ?
+                    ' LEFT JOIN company client ON client.company_id=ct.company_id AND ct.left_company=0' : '') . "
+                WHERE " . $this->readableSourceSQL() . ($clientReportJobs ?
+                    ' AND (co.company_id IS NOT NULL OR client.company_id IS NOT NULL)' : '') . "
                 AND a.date_occurred >= " . $this->_db->makeQueryString($from) . ' AND a.date_occurred < ' . $this->_db->makeQueryString($until) .
                 ' AND a.activity_id > ' . $after . ' ORDER BY a.activity_id LIMIT 200');
-            foreach ($rows as $row) { $after = (int) $row['id']; yield $row; }
+            foreach ($rows as $row)
+            {
+                $after = (int) $row['id'];
+                if (!$clientReportJobs || $row['jobID'] <= 0 || $clientReportJobs->passesReportShowHook($row['jobID']))
+                    yield $row;
+            }
         } while (count($rows) === 200);
     }
 
@@ -158,12 +168,19 @@ class ActivityEntries
     {
         $can = fn($action) => $_SESSION['CATS']->getAccessLevel($action) >= ACCESS_LEVEL_READ ? '1' : '0';
         $candidateHidden = $_SESSION['CATS']->getAccessLevel('candidates.hidden') >= ACCESS_LEVEL_SA ? '' : ' AND COALESCE(c.is_admin_hidden,0) <> 1';
-        $jobHidden = $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA ? '' : ' AND COALESCE(j.is_admin_hidden,0) <> 1';
+        $job = $this->readableActivityJobSQL();
         return "((a.data_item_type=100 AND " . $can('candidates.show') . " AND c.candidate_id IS NOT NULL" . $candidateHidden . ")
             OR (a.data_item_type=200 AND " . $can('companies.show') . " AND co.company_id IS NOT NULL)
             OR (a.data_item_type=300 AND " . $can('contacts.show') . " AND ct.contact_id IS NOT NULL)
-            OR (a.data_item_type=400 AND a.data_item_id=a.joborder_id AND " . $can('joborders.show') . " AND j.joborder_id IS NOT NULL" . $jobHidden . "))
-            AND (COALESCE(a.joborder_id,0)<=0 OR (" . $can('joborders.show') . " AND j.joborder_id IS NOT NULL" . $jobHidden . "))";
+            OR (a.data_item_type=400 AND a.data_item_id=a.joborder_id AND $job))
+            AND (COALESCE(a.joborder_id,0)<=0 OR ($job))";
+    }
+
+    private function readableActivityJobSQL()
+    {
+        $canShow = $_SESSION['CATS']->getAccessLevel('joborders.show') >= ACCESS_LEVEL_READ ? '1' : '0';
+        $hidden = $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA ? '' : ' AND COALESCE(j.is_admin_hidden,0) <> 1';
+        return $canShow . ' AND j.joborder_id IS NOT NULL' . $hidden;
     }
 
     public function __construct()
@@ -644,7 +661,7 @@ class ActivityEntries
      * Departed Contacts are excluded; historical employer attribution is not stored.
      * Email has no direct/bulk or engagement outcome; it cannot prove contact.
      */
-    public function getRelationshipContactDates($companyIDs)
+    public function getRelationshipContactDates($companyIDs, $reportJobs = null)
     {
         if (!is_array($companyIDs)) throw new InvalidArgumentException('Invalid Company IDs.');
         if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() ||
@@ -661,6 +678,31 @@ class ActivityEntries
             $ids[] = (int) $id;
         }
         if (!$ids) return array();
+        if ($reportJobs)
+        {
+            if ($_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ) return array();
+            $hooked = !empty($_SESSION['hooks']['JO_GET_1_SQL']);
+            $jobColumn = $hooked ? ', a.joborder_id AS jobID' : '';
+            $rows = $this->_db->getAllAssoc('SELECT co.company_id AS companyID, MAX(a.date_occurred) AS lastContact' . $jobColumn . '
+                FROM activity a
+                LEFT JOIN contact ct ON a.data_item_type=' . DATA_ITEM_CONTACT . ' AND a.data_item_id=ct.contact_id AND ct.left_company=0
+                INNER JOIN company co ON co.company_id=CASE WHEN a.data_item_type=' . DATA_ITEM_COMPANY . ' THEN a.data_item_id ELSE ct.company_id END
+                LEFT JOIN joborder j ON j.joborder_id=a.joborder_id
+                WHERE a.data_item_type IN (' . DATA_ITEM_COMPANY . ',' . DATA_ITEM_CONTACT . ')
+                AND co.company_id IN (' . implode(',', array_unique($ids)) . ')
+                AND a.type IN (' . ACTIVITY_CALL_TALKED . ',' . ACTIVITY_MEETING . ')
+                AND a.date_occurred >= co.date_created AND a.date_occurred > \'1000-01-01 00:00:00\'
+                AND a.date_occurred <= NOW()
+                AND DAYOFMONTH(a.date_occurred) BETWEEN 1 AND DAYOFMONTH(LAST_DAY(a.date_occurred))
+                AND (COALESCE(a.joborder_id,0)<=0 OR (' . $this->readableActivityJobSQL() . '))
+                GROUP BY co.company_id' . ($hooked ? ',a.joborder_id' : ''));
+            $dates = array();
+            foreach ($rows as $row)
+                if ((!$hooked || $row['jobID'] <= 0 || $reportJobs->passesReportShowHook($row['jobID'])) &&
+                    $row['lastContact'] > ($dates[$row['companyID']] ?? ''))
+                    $dates[$row['companyID']] = $row['lastContact'];
+            return $dates;
+        }
         $scope = 'company.company_id IN (' . implode(',', array_unique($ids)) . ')
             AND company.owner = ' . (int) $_SESSION['CATS']->getUserID() . '
             AND activity.type IN (' . ACTIVITY_CALL_TALKED . ', ' . ACTIVITY_MEETING . ')

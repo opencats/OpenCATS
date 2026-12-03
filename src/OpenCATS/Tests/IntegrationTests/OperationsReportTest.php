@@ -268,6 +268,302 @@ class OperationsReportTest extends DatabaseTestCase
         $this->expectException(\RuntimeException::class);
         $this->report();
     }
+    private function clientReport($view, $changes = array())
+    {
+        return $this->report(array_replace(array('view'=>$view, 'range'=>'custom',
+            'start'=>'2024-02-01', 'end'=>'2024-02-29'), $changes))['client'];
+    }
+
+    private function clientUsers()
+    {
+        $this->db->query('UPDATE user SET desk_id=1 WHERE user_id=1');
+        $this->db->query("INSERT INTO user (user_id,first_name,access_level,desk_id) VALUES
+            (2,'Cover recruiter',200,2),(3,'No desk recruiter',200,NULL),(4,'Disabled recruiter',0,3)");
+    }
+
+    private function clientJob($title, $desk, $recruiter = 2, $hidden = 0)
+    {
+        $this->db->query("INSERT INTO joborder (company_id,title,desk_id,recruiter,owner,status,is_admin_hidden)
+            VALUES ($this->company," . $this->db->makeQueryString($title) . ",$desk,$recruiter,1,'Active',$hidden)");
+        return (int) $this->db->getLastInsertID();
+    }
+
+    private function clientRequirement($brief, $dates = array(), $job = 'NULL', $state = 'open', $originator = '1', $acquirer = 'NULL')
+    {
+        $dates = array_replace(array('identified'=>null,'qualified'=>null,'instruction'=>null), $dates);
+        $sqlDates = array_map(fn($date) => $date === null ? 'NULL' : $this->db->makeQueryString($date), $dates);
+        $key = hash('sha256', $brief);
+        $this->db->query("INSERT INTO recruitment_requirement
+            (company_id,brief,identified_at,qualified_at,instruction_date,joborder_id,disposition,originator,acquirer,create_key,original_request)
+            VALUES ($this->company," . $this->db->makeQueryString($brief) . ',' . implode(',', $sqlDates) .
+            ",$job,'$state',$originator,$acquirer,'$key','$key')");
+        return (int) $this->db->getLastInsertID();
+    }
+
+    private function requirementAudit($id, $action, $operator, $snapshot)
+    {
+        $json = $this->db->makeQueryString(json_encode($snapshot, JSON_THROW_ON_ERROR));
+        $this->db->query("INSERT INTO history (data_item_type,data_item_id,the_field,new_value,set_date,entered_by)
+            VALUES (" . DATA_ITEM_REQUIREMENT . ",$id,'$action',$json,NOW(),$operator)");
+    }
+
+    public function testClientCoverageUsesCurrentOwnerAndSharedPolicyAcrossScopes(): void
+    {
+        $this->clientUsers();
+        $this->db->query("UPDATE company SET commercial_tier='A',relationship_status='Client',date_created='2024-01-01'
+            WHERE company_id=$this->company");
+        $this->db->query("INSERT INTO company (name,owner,commercial_tier,relationship_status,date_created) VALUES
+            ('Cover account',2,'A','Client','2024-01-01'),('Unassigned Desk account',3,'B','Client','2024-01-01'),
+            ('Disabled owner',4,'A','Client','2024-01-01'),('Ineligible tier',2,'D','Client','2024-01-01'),
+            ('Ineligible lifecycle',2,'A','Dormant','2024-01-01')");
+        $cover = (int) $this->db->getAssoc("SELECT company_id FROM company WHERE name='Cover account'")['company_id'];
+        $this->clientJob('Second Desk vacancy',2);
+        $blocked = $this->clientJob('Restricted Job',3);
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$blocked.') return false;');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id) VALUES
+            (200,$this->company,2,600,'2024-02-01 00:00:00',NULL),
+            (200,$this->company,2,500,NOW()-INTERVAL 1 MINUTE,$this->job),
+            (200,$cover,2,500,NOW()-INTERVAL 1 MINUTE,$blocked)");
+        $this->task('Cover follow-up',200,$this->company,'2');
+        $this->db->query("UPDATE task SET purpose='relationship_follow_up'");
+        $pair = $this->outcomePair('Restricted task association', $blocked);
+        $pipeline = $this->db->getAssoc('SELECT candidate_joborder_id FROM candidate_joborder WHERE candidate_id=' . $pair[0])['candidate_joborder_id'];
+        $this->task('Restricted cover evidence',200,$cover,'2');
+        $this->db->query("UPDATE task SET purpose='relationship_follow_up',candidate_joborder_id=$pipeline WHERE title='Restricted cover evidence'");
+        try
+        {
+            $mine = $this->clientReport('coverage');
+            self::assertSame(array('companies'=>1, 'withinPolicy'=>1, 'nextAction'=>1, 'overdue'=>1,
+                'stale'=>0,'noContact'=>0,'clientActivity'=>1), $mine['totals']);
+            self::assertSame('Yes', $mine['details'][0]['facts']['Overdue follow-up']);
+            self::assertSame('Commercial', $mine['myDesk']);
+            $other = $this->clientReport('coverage', array('clientScope'=>'desk','clientDesk'=>'2'));
+            self::assertSame(array('companies'=>1, 'withinPolicy'=>0, 'nextAction'=>0, 'overdue'=>0,
+                'stale'=>1,'noContact'=>1,'clientActivity'=>0), $other['totals']);
+            self::assertSame('Cover account', $other['details'][0]['title']);
+            self::assertSame('Unassigned Desk account', $this->clientReport('coverage',
+                array('clientScope'=>'desk','clientDesk'=>'0'))['details'][0]['title']);
+            $all = $this->clientReport('coverage', array('clientScope'=>'everything'));
+            self::assertSame(3, $all['totals']['companies']);
+            self::assertCount(3, $all['details']);
+            self::assertSame(array(1,2,0), array_keys($all['deskChoices']));
+            $earlier = $this->clientReport('coverage', array('end'=>'2024-01-31','start'=>'2024-01-01'));
+            self::assertSame(array_replace($mine['totals'], array('clientActivity'=>0)), $earlier['totals']);
+
+            $this->access = ACCESS_LEVEL_SA;
+            $admin = $this->clientReport('coverage');
+            self::assertSame(1, $admin['totals']['companies']);
+            self::assertSame(0, $this->clientReport('business')['totals']['activeJobs']);
+            $this->overrides['contacts.show'] = 0;
+            $limited = $this->clientReport('coverage');
+            self::assertSame(1, $limited['totals']['companies']);
+            self::assertNull($limited['totals']['noContact']);
+            self::assertNull($limited['totals']['nextAction']);
+            self::assertSame('N/A', $limited['details'][0]['date']);
+        }
+        finally { unset($_SESSION['hooks']); }
+    }
+
+    public function testClientCoverageReadsAcrossOwnersInBatchesAndPagesTheSamePopulation(): void
+    {
+        $this->clientUsers();
+        $this->db->query("UPDATE company SET commercial_tier='A',relationship_status='Client',date_created='2024-01-01'
+            WHERE company_id=$this->company");
+        $countSelects = fn() => (int) $this->db->getAssoc("SHOW SESSION STATUS LIKE 'Com_select'")['Value'];
+        $everything = array('clientScope'=>'everything');
+        $start = $countSelects();
+        self::assertSame(1, $this->clientReport('coverage', $everything)['totals']['companies']);
+        $singleCompany = $countSelects() - $start;
+        for ($i = 1; $i <= 30; ++$i)
+        {
+            $this->db->query("INSERT INTO company (name,owner,commercial_tier,relationship_status,date_created)
+                VALUES ('Coverage account $i',2,'A','Client','2024-01-01')");
+            $this->task('Dated contact follow-up',200,(int) $this->db->getLastInsertID(),'2');
+        }
+        $this->db->query("UPDATE task SET purpose='relationship_follow_up'");
+        $start = $countSelects();
+        $first = $this->clientReport('coverage', $everything);
+        self::assertLessThanOrEqual($singleCompany + 2, $countSelects() - $start);
+        self::assertSame(31, $first['totals']['companies']);
+        self::assertSame(30, $first['totals']['nextAction']);
+        self::assertCount(25, $first['details']);
+        $last = $this->clientReport('coverage', $everything + array('page'=>'999'));
+        self::assertEquals(2, $last['pager']->getCurrentPage());
+        self::assertCount(6, $last['details']);
+        self::assertSame('Coverage account 25', $last['details'][0]['title']);
+        $overdue = $this->clientReport('coverage', $everything + array('clientMetric'=>'overdue','page'=>'2'));
+        self::assertSame(30, $overdue['pager']->getTotalRows());
+        self::assertCount(5, $overdue['details']);
+    }
+
+    public function testBusinessConversionDistinguishesPeriodWinsFromAnIdentifiedCohort(): void
+    {
+        $this->clientUsers();
+        $direct = $this->clientJob('Direct Job', 'NULL', 0);
+        $late = $this->clientJob('Later instruction Job', 2, 3);
+        $conflict = $this->clientJob('Pre-identification instruction', 2);
+        $void = $this->clientJob('Reserved after void', 2);
+        $hidden = $this->clientJob('Hidden Job', 3, 4, 1);
+        $hooked = $this->clientJob('Hook-restricted Job', 3, 4);
+        $identified = array('identified'=>'2024-02-01 00:00:00');
+        $early = array('instruction'=>'2024-02-02');
+        $qualified = array('qualified'=>'2024-02-29 23:59:59');
+        $this->clientRequirement('Direct', $early, $direct, 'instructed', 'NULL', 2);
+        $later = $this->clientRequirement('Won after period', $identified + $qualified + array('instruction'=>'2024-03-01'),
+            $late, 'instructed', 1, 2);
+        $this->requirementAudit($later, 'identify', 3, array('identified_at'=>'2024-02-01 00:00:00'));
+        $this->requirementAudit($later, 'qualify', 3, array('qualified_at'=>'2024-02-29 23:59:59'));
+        $this->requirementAudit($later, 'instruct', 3, array('disposition'=>'instructed','joborder_id'=>$late,
+            'instruction_date'=>'2024-03-01','acquirer'=>2));
+        $this->clientRequirement('Never instructed', $identified, 'NULL', 'closed');
+        $this->clientRequirement('Chronology conflict', array('identified'=>'2024-02-03 12:00:00') + $early, $conflict, 'instructed', 2, 2);
+        $this->clientRequirement('Voided instruction', $identified, $void, 'open');
+        $this->clientRequirement('Voided requirement', $identified, 'NULL', 'void');
+        $this->clientRequirement('Detached', $identified + $early, 'NULL', 'instructed');
+        $detached = $this->clientRequirement('Detached and cleared', $identified);
+        $this->requirementAudit($detached, 'instruct', 3, array('disposition'=>'instructed','joborder_id'=>99998));
+        $this->clientRequirement('Missing Job', $identified + $early, 99999, 'instructed');
+        $this->clientRequirement('Hidden requirement', $identified + $early, $hidden, 'instructed', 4, 4);
+        $this->clientRequirement('Hook-restricted requirement', $identified + $early, $hooked, 'instructed', 4, 4);
+        $this->clientRequirement('After period', array('identified'=>'2024-03-01 00:00:00'));
+        $this->clientRequirement('Before period', array('identified'=>'2024-01-31 23:59:59'));
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$hooked.') return false;');
+        try
+        {
+            $filter = array('clientScope'=>'everything', 'clientMetric'=>'cohort');
+            $all = $this->clientReport('business', $filter);
+            self::assertSame(6, $all['totals']['identified']);
+            self::assertSame(1, $all['totals']['qualified']);
+            self::assertSame(2, $all['totals']['instructions']);
+            self::assertSame(2, $all['totals']['cohort']);
+            self::assertSame(1, $all['linked']);
+            self::assertEquals(50, $all['rate']);
+            self::assertSame(array('Won after period','Never instructed'), array_column($all['details'], 'title'));
+            self::assertSame('2024-03-01', $all['details'][0]['facts']['Linked instruction by cutoff']);
+            self::assertSame('Cover recruiter', $all['details'][0]['facts']['Instruction acquirer']);
+            self::assertSame('No desk recruiter', $all['details'][0]['facts']['Effective instruction recorded by']);
+            self::assertSame('No desk recruiter', $all['details'][0]['facts']['Current Job recruiter']);
+            self::assertArrayNotHasKey(3, $all['deskChoices']);
+
+            $mine = $this->clientReport('business', array('clientMetric'=>'cohort'));
+            self::assertSame(2, $mine['totals']['cohort']);
+            self::assertSame(0, $mine['totals']['instructions']);
+            self::assertSame(0, $mine['totals']['qualified']);
+            $cover = $this->clientReport('business', array('clientScope'=>'desk','clientDesk'=>'2','clientMetric'=>'instructions'));
+            self::assertSame(2, $cover['totals']['instructions']);
+            self::assertSame(0, $cover['totals']['cohort']);
+            self::assertNull($cover['rate']);
+            self::assertSame('Unassigned', $cover['details'][0]['facts']['Current Job recruiter']);
+            self::assertSame('Unknown', $cover['details'][0]['facts']['Originator']);
+            $noDesk = $this->clientReport('business', array('clientScope'=>'desk','clientDesk'=>'0','clientMetric'=>'qualified'));
+            self::assertSame(1, $noDesk['totals']['qualified']);
+            self::assertSame('Won after period', $noDesk['details'][0]['title']);
+            self::assertSame(0, $noDesk['totals']['instructions']);
+            $march = $this->clientReport('business', array_replace($filter, array('start'=>'2024-03-01','end'=>'2024-03-31')));
+            self::assertSame(1, $march['totals']['instructions']);
+            self::assertSame(1, $march['totals']['cohort']);
+            self::assertEquals(0, $march['rate']);
+            $this->overrides['joborders.show'] = 0;
+            self::assertNull($this->clientReport('business', $filter)['totals']['cohort']);
+        }
+        finally { unset($_SESSION['hooks']); }
+    }
+
+    public function testBusinessUsesNativeActivityAndDistinctOutcomesBeforeApplyingDeskAndPaging(): void
+    {
+        $this->clientUsers();
+        $blocked = $this->clientJob('Hook Job',3,4);
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$blocked.') return false;');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id) VALUES
+            (200,$this->company,2,600,'2024-02-01 00:00:00',NULL),
+            (200,$this->company,2,500,'2024-02-29 23:59:59',$this->job),
+            (200,$this->company,2,300,'2024-02-29 23:59:59',NULL),
+            (200,$this->company,4,500,'2024-02-20 00:00:00',$blocked),
+            (200,$this->company,2,500,'2024-03-01 00:00:00',NULL),
+            (100,$this->candidate,2,500,'2024-02-01 00:00:00',NULL)");
+        $pair = $this->outcomePair('Readable <account>');
+        foreach (array(400,500,600,800) as $stage) $this->outcomeEvent($pair, $stage, '2024-02-12 10:00:00');
+        $this->outcomeEvent($pair, 400, '2024-02-13 10:00:00');
+        $this->outcomeEvent($this->outcomePair('Restricted contribution',$blocked), 400, '2024-02-12 10:00:00');
+        $this->task('Job follow-up',400,$this->job);
+        $this->task('Restricted job follow-up',400,$blocked);
+        $this->db->query("UPDATE task SET purpose='job_follow_up'");
+        try
+        {
+            $cover = $this->clientReport('business', array('clientScope'=>'desk','clientDesk'=>'2'));
+            self::assertSame(2, $cover['totals']['calls']);
+            self::assertSame(array(600,500), array_column($cover['details'],'type'));
+            self::assertSame(1, $cover['totals']['conversations']);
+            self::assertSame(1, $cover['totals']['meetings']);
+            self::assertSame(0, $cover['totals']['activeJobs']);
+            self::assertSame(0, $cover['totals']['submissions']);
+            self::assertSame(0, $cover['totals']['instructions']);
+            $delivery = $this->clientReport('business', array('clientScope'=>'desk','clientDesk'=>'1','clientMetric'=>'submissions'));
+            foreach (array('activeJobs','jobFollowUp','submissions','interviews','offers','placements') as $key)
+                self::assertSame(1, $delivery['totals'][$key]);
+            self::assertSame('Unknown', $delivery['details'][0]['facts']['Milestone contributor']);
+            self::assertSame(0, $delivery['totals']['instructions']);
+            self::assertArrayNotHasKey(3, $delivery['deskChoices']);
+
+            require_once LEGACY_ROOT . '/lib/Charts.php';
+            $report = $this->report(array('view'=>'business','clientScope'=>'desk','clientDesk'=>'1','clientMetric'=>'submissions',
+                'range'=>'custom','start'=>'2024-02-01','end'=>'2024-02-29'));
+            $template = new \Template();
+            $template->assign('operations', $report);
+            ob_start();
+            try { $template->display('modules/reports/Operations.tpl'); $html = ob_get_contents(); }
+            finally { ob_end_clean(); }
+            self::assertStringContainsString('Readable &lt;account&gt; Person', $html);
+            self::assertStringContainsString('candidateID=' . $pair[0], $html);
+            self::assertStringContainsString('jobOrderID=' . $pair[1], $html);
+            self::assertStringContainsString('clientDesk=1', $html);
+            self::assertStringNotContainsString('Restricted contribution', $html);
+        }
+        finally { unset($_SESSION['hooks']); }
+    }
+
+    public function testInvalidClientScopeAndMetricShapesFailClosed(): void
+    {
+        foreach (array(array('clientScope'=>array('everything')),array('clientDesk'=>'-1'),
+            array('clientScope'=>'all'),array('clientMetric'=>'companies')) as $input)
+        {
+            try
+            {
+                \Statistics::operationsFilters(array('view'=>'business') + $input);
+                self::fail('Invalid client report filter accepted.');
+            }
+            catch (\InvalidArgumentException $e) { self::assertNotEmpty($e->getMessage()); }
+        }
+    }
+
+    public function testClientPeriodAndContactPolicyUseFractionalSessionOffset(): void
+    {
+        $session = $this->createStub(\CATSSession::class);
+        $session->method('getUserID')->willReturn(1);
+        $session->method('getAccessLevel')->willReturn(ACCESS_LEVEL_EDIT);
+        $session->method('isLoggedIn')->willReturn(true);
+        $session->method('getTimeZoneOffset')->willReturn(5.5);
+        $_SESSION['CATS'] = $session;
+        $this->clientRequirement('Before local midnight', array('identified'=>'2024-02-28 18:29:59'));
+        $this->clientRequirement('At local midnight', array('identified'=>'2024-02-28 18:30:00'));
+        $this->clientRequirement('Before the next midnight', array('identified'=>'2024-02-29 18:29:59'));
+        $this->clientRequirement('At the next midnight', array('identified'=>'2024-02-29 18:30:00'));
+        $day = $this->clientReport('business', array('start'=>'2024-02-29','end'=>'2024-02-29','clientMetric'=>'cohort'));
+        self::assertSame(array('At local midnight','Before the next midnight'), array_column($day['details'], 'title'));
+        self::assertSame(2, $day['totals']['cohort']);
+
+        $today = new \DateTimeImmutable(date('Y-m-d', time() + 19800));
+        $policyStart = $today->modify('-14 days')->format('Y-m-d');
+        $lastContact = date('Y-m-d H:i:s', strtotime($policyStart . ' 00:15:00') - 19800);
+        $this->db->query("UPDATE company SET commercial_tier='A',relationship_status='Client',date_created='2024-01-01'
+            WHERE company_id=$this->company");
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred)
+            VALUES (200,$this->company,1,500,'$lastContact')");
+        $coverage = $this->clientReport('coverage');
+        self::assertSame($policyStart, $coverage['details'][0]['date']);
+        self::assertSame(1, $coverage['totals']['withinPolicy']);
+    }
+
     private function outcomePair($name = 'Outcome candidate', $job = null)
     {
         $job = $job ?? $this->job;

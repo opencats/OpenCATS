@@ -40,6 +40,21 @@ class JobOrders
 
     public $extraFields;
 
+    private $reportJobAccess = array();
+
+    /** Complete the standard SQL visibility check when a report uses Job Show hooks. */
+    public function passesReportShowHook($jobID)
+    {
+        if (empty($_SESSION['hooks']['JO_GET_1_SQL'])) return true;
+        $jobID = (int) $jobID;
+        if (!array_key_exists($jobID, $this->reportJobAccess))
+        {
+            $job = $this->get($jobID);
+            $this->reportJobAccess[$jobID] = $job && (int) $job['jobOrderID'] === $jobID &&
+                ($job['isAdminHidden'] != 1 || $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA);
+        }
+        return $this->reportJobAccess[$jobID];
+    }
 
     /** Active vacancy preview; actor is owner or recruiter. */
     public function getHomeCurrent($limit = 3)
