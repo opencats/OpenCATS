@@ -89,8 +89,9 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $command = '"'. ANTIWORD_PATH . '" -m ' . ANTIWORD_MAP . ' '
+                $nativeEncoding = strcasecmp(basename(ANTIWORD_MAP), 'UTF-8.txt') === 0
+                    ? 'UTF-8' : 'ISO-8859-1';
+                $command = '"'. ANTIWORD_PATH . '" -m ' . escapeshellarg(ANTIWORD_MAP) . ' '
                     . $escapedFilename;
                 break;
 
@@ -113,7 +114,6 @@ class DocumentToText
                 }
 
                 $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
                 
                 if (SystemUtility::isWindows())
                 {
@@ -184,9 +184,11 @@ class DocumentToText
         );
         $this->_rawOutput = implode("\n", $commandResult['output']);
 
-        /* Fix encoding issues. */
-        /* Convert only if the converter output is not already a valid UTF-8. */
-        if (!mb_check_encoding($this->_rawOutput, 'UTF-8'))
+        /* Antiword output follows the configured map, even if its bytes are valid UTF-8. */
+        $convertEncoding = $documentType == DOCUMENT_TYPE_DOC
+            ? $nativeEncoding !== 'UTF-8'
+            : !mb_check_encoding($this->_rawOutput, 'UTF-8');
+        if ($convertEncoding)
         {
             $this->_rawOutput = mb_convert_encoding(
                 $this->_rawOutput, 'UTF-8', $nativeEncoding
@@ -395,6 +397,7 @@ class DocumentToText
                 libxml_disable_entity_loader(true);
                 $xml = new DOMDocument();
                 $xml->loadXML($data, LIBXML_NOENT | LIBXML_XINCLUDE | LIBXML_NOERROR | LIBXML_NOWARNING);
+                $xml->encoding = 'UTF-8';
                 $raw_text = $xml->saveXML();
                 // We need to add a space where end-of-line and end-of-paragraphs present 
                 $raw_text_patched = str_replace(
