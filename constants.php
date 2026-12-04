@@ -22,9 +22,9 @@ $coreModules = array(
     'settings'   => '10',
 );
 
-/* CATS Version */
+/* OPENCATS Version */
 
-define('CATS_VERSION', '0.12.0');
+define('CATS_VERSION', '0.13.0');
 
 
 /* Copyright information at bottom of pages. */
