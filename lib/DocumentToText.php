@@ -89,8 +89,9 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $command = '"'. ANTIWORD_PATH . '" -m ' . ANTIWORD_MAP . ' '
+                $nativeEncoding = strcasecmp(basename(ANTIWORD_MAP), 'UTF-8.txt') === 0
+                    ? 'UTF-8' : 'ISO-8859-1';
+                $command = '"'. ANTIWORD_PATH . '" -m ' . escapeshellarg(ANTIWORD_MAP) . ' '
                     . $escapedFilename;
                 break;
 
@@ -101,9 +102,8 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
-                $command = '"'. PDFTOTEXT_PATH . '" -layout ' . $escapedFilename . ' -';
+                $nativeEncoding = 'UTF-8';
+                $command = '"'. PDFTOTEXT_PATH . '" -layout -enc UTF-8 ' . $escapedFilename . ' -';
                 break;
 
             case DOCUMENT_TYPE_HTML:
@@ -114,7 +114,6 @@ class DocumentToText
                 }
 
                 $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
                 
                 if (SystemUtility::isWindows())
                 {
@@ -142,7 +141,7 @@ class DocumentToText
                 break;
 
             case DOCUMENT_TYPE_ODT:
-                $this->_rawOutput = $this->odt2text($filename);
+                $this->_rawOutput = $this->odt2text($fileName);
                 if ( $this->_rawOutput == null )
                 {
                     return false;
@@ -185,12 +184,16 @@ class DocumentToText
         );
         $this->_rawOutput = implode("\n", $commandResult['output']);
 
-        /* Fix encoding issues. */
-        if ($nativeEncoding == 'ISO-8859-1' && function_exists('iconv'))
-        {   
-            $this->_rawOutput = iconv(
-                $nativeEncoding, 'UTF-8', $this->_rawOutput
+        /* Antiword output follows the configured map, even if its bytes are valid UTF-8. */
+        $convertEncoding = $documentType == DOCUMENT_TYPE_DOC
+            ? $nativeEncoding !== 'UTF-8'
+            : !mb_check_encoding($this->_rawOutput, 'UTF-8');
+        if ($convertEncoding)
+        {
+            $this->_rawOutput = mb_convert_encoding(
+                $this->_rawOutput, 'UTF-8', $nativeEncoding
             );
+            $commandResult['output'] = explode("\n", $this->_rawOutput);
         }
 
         /* If command returned non-zero or output is not an array, assume
@@ -394,15 +397,14 @@ class DocumentToText
                 libxml_disable_entity_loader(true);
                 $xml = new DOMDocument();
                 $xml->loadXML($data, LIBXML_NOENT | LIBXML_XINCLUDE | LIBXML_NOERROR | LIBXML_NOWARNING);
+                $xml->encoding = 'UTF-8';
                 $raw_text = $xml->saveXML();
                 // We need to add a space where end-of-line and end-of-paragraphs present 
                 $raw_text_patched = str_replace(
                         array('<w:br/>', '</w:p>', '<text:line-break', '<text:p'),
                         array("\n<w:br/>", "\n</w:p>", "\n<text:line-break", "\n<text:p"), $raw_text);
                 // Return data without XML formatting tags
-                return mb_convert_encoding(
-                    strip_tags($raw_text_patched), 'UTF-8', 'ISO-8859-1'
-                );
+                return strip_tags($raw_text_patched);
             }
             $zip->close();
         }
