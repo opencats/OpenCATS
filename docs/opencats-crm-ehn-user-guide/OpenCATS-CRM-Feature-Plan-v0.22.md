@@ -2,12 +2,12 @@
 
 | Document control | Current value |
 | --- | --- |
-| Version | 0.21 |
+| Version | 0.22 |
 | Updated | 3 December 2026 |
 | Maintainer | Russ Hay |
 | Branch | feature/crm-desk-foundation |
-| Current gate | Stage 7b-3B implementation and the PHP 8.5 Docker regression gate are complete. Desktop and narrow-width acceptance and Stage 7b-3C design decisions remain open. |
-| Last committed implementation | Stage 7b-3B, `9b066ed521a180975604cd42bceceb45c3ab69ad`, on the upstream feature branch. |
+| Current gate | Stage 7b-3C is implemented on the feature branch. The maintainer reports full regression passes on PHP 8.4.1 and PHP 8.5. Authenticated desktop and narrow-width checks passed for both reports. Rollout and release acceptance remain separate. |
+| Last committed implementation | Stage 7b-3C, `d39957259b2ba97ae6c0bba6362fbebf230095db`, on the feature branch. |
 | Target | PHP 8.4.1 and PHP 8.5 with supported MariaDB. |
 
 ## Current delivery position
@@ -17,8 +17,8 @@
 | Stages 1–5 and 7a | Implemented on the feature branch, including leaver handover, action-led recruiter Home and operational reporting. | Existing rollout and release acceptance. |
 | 7b-1 and 7b-2 | R02 Outcomes reports distinct Candidate–Job pairs per recorded milestone and period. R03 Conversion follows first recorded submission cohorts over 90 days using current recruiter and Desk attribution. | Existing rollout and release acceptance. |
 | 7b-3A | Complete. The maintainer approved a Company-linked requirement, optional qualification and one effective instruction per Job Order. | Decision and evidence retained in the stage assessment. |
-| 7b-3B | Complete for implementation and PHP 8.5 Docker regression. Company and Contact pages record requirements with native Activity and Task context. Job Add can convert an instruction, and an eligible Job Show page can record a direct instruction. Revision 403 adds the requirement table and checks populated recovery tables before advancing from 402. | Desktop and narrow-width visual acceptance, Stage 7b-3B-specific PHP 8.4.1 regression and any remaining maintainer release sign-off. |
-| 7b-3C | Business Development and Client Pipeline reporting is pending. | Obtain maintainer acceptance of capture. Decide R05 cross-owner coverage and the reporting treatment of inaccessible and detached Job links before implementation. |
+| 7b-3B | Implemented and regression-tested on PHP 8.5. The later 7b-3C branch regression also covers the integrated capture code on PHP 8.4.1. Company and Contact pages record requirements with native Activity and Task context. Job Add can convert an instruction, and an eligible Job Show page can record a direct instruction. Revision 403 adds the requirement table and verifies populated recovery tables before advancing from 402. | Authenticated desktop and narrow-width acceptance for the capture journey and any remaining maintainer release sign-off. |
+| 7b-3C | Complete. Client Relationship Coverage (R05) and Business Development and Client Pipeline (R07) are available under Reports → Recruitment Operations. Changes are read-only and require no schema migration. | Retain regression and browser evidence. Representative-volume performance and target-installation acceptance remain release checks. |
 | 7b-4, 7b-5 and 7c | Performance targets and RAG, dashboard consolidation and assisted follow-up remain separate. | Existing decisions and evidence requirements. |
 | 6, 8, 8A and 9 | First Base migration, potential outreach, data administration and final cross-module UX remain on the roadmap. | Retain the original migration, operational safety and acceptance requirements. Quickly remains a separate future workstream. |
 
@@ -32,9 +32,30 @@ The capture implementation and both corrective passes are included in commit `9b
 | Initial Docker run and fixture repair | The initial integration run reported 21 errors from Contact fixtures omitting the required `company_department_id`. The committed fixture sets the existing unassigned value `-1`. A strict SQL run reproduced the original error and then passed the focused class with 21 tests and 255 assertions on PHP 8.5.13 with disposable embedded MariaDB. |
 | Docker Behat, PHP 8.5.12 | Default passed 187 scenarios and 1,961 steps. Security passed 1,437 scenarios and 5,927 steps. These are the earlier same-day results. The follow-up change was limited to the PHPUnit fixture. |
 | Concurrency and replay | Matching retries returned the committed Job after timeout, competing links left a single reservation, and lock waiters rechecked newly hidden Jobs and departed Contacts. An identical native Job Add replay returned HTTP 302 to the exact original Job with one Job, one effective instruction and one post-add invocation. The error response control failed the replay check as intended. |
-| Remaining acceptance | PHP 8.4.1 regression for this stage and authenticated desktop and narrow-width visual checks remain open. The focused Contact Activity test found the destination element in the native rendered template. Broader visual acceptance and deployment remain separate milestones. |
+| Remaining acceptance | The later full branch regression provides PHP 8.4.1 coverage for the integrated capture code. Authenticated desktop and narrow-width visual checks of the capture journey remain open. The focused Contact Activity test verified the destination in the rendered template. |
 
 The first corrective pass retained 42 focused tests and 472 assertions as historical evidence. The external post-add notification still follows the database commit. A failure between commit and notification can leave the notification unsent. See `7b-3b-corrective-handoff.md` and `7b-3b-second-corrective-handoff.md` for the finding matrices, exact checks and retained logs. The v0.20 snapshot and earlier design evidence are preserved.
+
+## Stage 7b-3C delivery and verification
+
+Both views use native reporting and record permissions. **Mine** is the default. **By Desk** supports cover for colleagues, and **Everything** includes the full readable population. Scope changes neither access nor record assignments.
+
+| View | Delivered behaviour |
+| --- | --- |
+| R05 Client Relationship Coverage | Counts each readable eligible Company once by current owner and that owner's current Desk. The current snapshot applies configured tier, lifecycle, active-owner and contact policy rules to readable evidence. It shows within-policy contact, qualifying next action, overdue follow-up, stale and no meaningful contact. These measures can overlap. Selected-period Company and current Contact Activity appears separately. |
+| R07 Business Development and Client Pipeline | Shows recorded calls, conversations and meetings, identified requirements, qualifications and effective instructions. Attribution distinguishes the Activity recorder, originator, qualification operator and credited acquirer. Current Active Job coverage and recorded R02 outcomes use current Job recruiter and Desk. Historical milestone credit remains Unknown. R03 retains its separate 90-day Candidate–Job cohort. |
+| R07 identified requirement conversion | A distinct requirement enters the cohort on identification in the chosen period. A valid linked instruction counts through the fixed report cutoff, including after the period ends. Direct instructions count in acquisitions only. Voided, detached or inaccessible links and conflicting chronology are excluded from the cohort. A zero eligible denominator or unavailable evidence produces N/A. |
+
+Count links open paged contributing records under the same permissions and filters. Desk choices use readable contributing records. Unassigned Desk is available where applicable. Performance targets, RAG and rankings remain deferred to 7b-4.
+
+| Check | Evidence and result |
+| --- | --- |
+| Full regression on PHP 8.4.1 | Maintainer-reported pass. The available Docker logs record 221 PHPUnit integration tests and 3,689 assertions with three warnings and 58 deprecations. Behat Default passed 187 scenarios and 1,961 steps. Behat Security passed 1,437 scenarios and 5,927 steps. |
+| Full regression on PHP 8.5 | Maintainer-reported pass on the 7b-3C branch. Detailed counts for this full run were not available in the retained 7b-3C logs. |
+| Focused native checks on PHP 8.5.12 | Operations and relationships passed 52 tests and 475 assertions. Three requirement read-path tests passed with 24 assertions. The final R05/R07 rerun passed six tests and 83 assertions. These runs reported configuration warnings and legacy deprecations. |
+| Authenticated browser checks | Both reports passed Chrome checks on desktop and at 390 CSS px using fictional data. Scope selection, drill-down, chart rendering and post-period cohort credit were checked on desktop. Narrow layout fit and readable controls were checked separately. |
+
+See `7b-3c-handoff.md` and `7b-3c-verification/` under `reports/local/stage-7b-3/` for the implementation evidence. The full regression passes were reported subsequently by the maintainer. Production-scale query and installation-specific hook performance remain open. The v0.17 sections below are preserved as a historical record.
 
 ---
 
@@ -1269,9 +1290,9 @@ Added in v0.3, expanded in **v0.11** into the primary **Recruitment Operations &
 | R02 | Recruitment outcomes and rankings | Unique submissions, candidates reaching interview, offers, placements, actual starts where evidenced, distinct jobs filled | Sortable comparison table and selected-metric bar chart; who contributed which outcomes? |
 | R03 | Conversion and placement success | Submission-to-interview, interview-to-offer, offer-to-placement, submission-to-placement and cohort job/opening fill rates | Cohort conversion table/bars with numerator, denominator and observation date; where does progress break down? |
 | R04 | Desk workload and delivery | Active jobs, open Tasks, overdue work, jobs without submissions, stalled jobs, first-submission speed and time-to-fill where reliable | Desk comparison bars plus ageing bands and drill-down; where is capacity or intervention needed? |
-| R05 | Client development and relationship coverage | Eligible important accounts contacted within policy, accounts with qualifying next action, prospect/client activity, jobs received from accounts and new-client wins where explicitly defined | Account/desk table and trends; are commercially important relationships being developed and maintained? |
+| R05 | Client Relationship Coverage | Delivered in 7b-3C. Current Company contact policy and follow-up coverage with selected-period client Activity separately. | Scope by current Company owner and owner Desk. Account counts and source drill-downs respect record visibility. Definitive new-client wins remain deferred. |
 | R06 | Follow-up reliability and candidate care | Overdue Task backlog, due-date cohort completion, candidate update gaps, unanswered submissions and interview follow-up gaps | Backlog/age trend and exception list; are agreed service expectations being met? |
-| **R07 — new** | **Recruiter BD-to-placement pipeline and stage RAG** | Recorded BD attempts (including unsuccessful), successful conversations/meetings, explicitly evidenced qualified opportunities, genuinely new vacancies won, coverage of active jobs, distinct submissions/interviews/offers/placements; optional targets by role/desk/recruiter | Stage-by-stage table + RAG against approved targets, not a composite ranking; who creates future business vs who only delivers inherited jobs, and where do stages stall? Show N/A for unknown lead or credit evidence. |
+| R07 | Business Development and Client Pipeline | Delivered in 7b-3C. Recorded engagement, requirement and instruction events, identified requirement conversion to the report cutoff, current Active Job coverage and distinct Candidate–Job milestones. | Keep actor and acquisition credit separate from portfolio responsibility. Use source counts, charts and drill-downs. Targets and RAG remain deferred. |
 | **R08 — new** | **Manager workload and warning oversight** | Current distinct unresolved/paused/closed warnings by recruiter/desk **where an authorised enumeration exists**, action history by selected period, fixed close reasons, review-after dates, overdue Tasks, at-risk/unassigned jobs, repeat dismissals/reappearances | **Stage 4C-4 supplies only current-source oversight and explicit one-Company W07 cross-owner inspection**, not full manager/Desk scope or resolved warning history. Stage 7 extends subject to new visibility/source evidence, using existing audit/count definitions and drill-down; never equate suppressed risk with resolution. |
 
 R01/R02/R04/R08 begin with validated counts. Advanced rates, actual starts, new-client wins and historical backlog trends are gated by source quality. A current-state query cannot reconstruct prior backlog without history. Report unavailable periods explicitly; this plan does not authorise new reporting/snapshot tables or duplicate KPI counters to fill gaps. Any future aggregation/cache requires measured performance evidence; genuinely missing operational facts need a separately justified source-history decision.

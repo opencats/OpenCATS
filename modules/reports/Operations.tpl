@@ -129,6 +129,7 @@ $rowCue = function ($row) use ($f) {
 ?>
 <a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url($nav)); ?>"><?php echo $label; ?></a>
 <?php endforeach; ?>
+<a class="btn btn-sm btn-outline-secondary" href="<?php echo Template::escapeAttr(CATSUtility::getIndexName() . '?m=reports&a=stageTargets'); ?>">Stage Targets</a>
 </nav>
 <?php if ($client): include __DIR__ . '/ClientOperations.tpl'; elseif ($f['view']==='conversion'): include __DIR__ . '/Conversion.tpl'; elseif ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
 <div class="row g-2 mb-2">

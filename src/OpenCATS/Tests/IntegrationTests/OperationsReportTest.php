@@ -19,6 +19,7 @@ class OperationsReportTest extends DatabaseTestCase
         require_once LEGACY_ROOT . '/lib/Statistics.php';
         require_once LEGACY_ROOT . '/lib/Tasks.php';
         require_once LEGACY_ROOT . '/lib/WarningReviews.php';
+        require_once LEGACY_ROOT . '/lib/StageTargets.php';
         $session = $this->createStub(\CATSSession::class);
         $session->method('getUserID')->willReturn(1);
         $session->method('getAccessLevel')->willReturnCallback(fn($key) => $this->overrides[$key] ?? $this->access);
@@ -26,6 +27,7 @@ class OperationsReportTest extends DatabaseTestCase
         $session->method('isLoggedIn')->willReturn(true);
         $session->method('isTimeFormat24')->willReturn(true);
         $session->method('getTimeZoneOffset')->willReturn(0);
+        $session->method('isCSRFTokenValid')->willReturnCallback(fn($token) => $token === 'stage-target-token');
         $_SESSION['CATS'] = $session;
         $this->db = \DatabaseConnection::getInstance();
         $this->db->query("INSERT INTO company (name,owner) VALUES ('Visible account',1)");
@@ -305,6 +307,232 @@ class OperationsReportTest extends DatabaseTestCase
         $json = $this->db->makeQueryString(json_encode($snapshot, JSON_THROW_ON_ERROR));
         $this->db->query("INSERT INTO history (data_item_type,data_item_id,the_field,new_value,set_date,entered_by)
             VALUES (" . DATA_ITEM_REQUIREMENT . ",$id,'$action',$json,NOW(),$operator)");
+    }
+
+    public function testStageTargetSettingsAuditReplayAndMonthIsolation(): void
+    {
+        $this->clientUsers();
+        $targets = new \StageTargets();
+        $values = array('conversations'=>'20', 'meetings'=>'0', 'instructions'=>'');
+        try
+        {
+            $targets->save('2024-02', '2', '0', $values, 'stage-target-token');
+            self::fail('An ordinary recruiter saved targets.');
+        }
+        catch (\RuntimeException $e) { self::assertSame('Administrator access required.', $e->getMessage()); }
+
+        $this->access = ACCESS_LEVEL_SA;
+        self::assertSame(array('conversations'=>null, 'meetings'=>null, 'instructions'=>null),
+            $targets->settings('2024-02', '2')['current']['values']);
+        foreach (array(array('stage-target-token'), 'wrong-token', '') as $token)
+        {
+            try
+            {
+                $targets->save('2024-02', '2', '0', $values, $token);
+                self::fail('A malformed token was accepted.');
+            }
+            catch (\InvalidArgumentException $e) { self::assertSame('Invalid security token.', $e->getMessage()); }
+        }
+        $this->overrides['settings.stageTargets'] = ACCESS_LEVEL_READ;
+        try
+        {
+            $targets->settings('2024-02', '2');
+            self::fail('Settings loaded without the native action grant.');
+        }
+        catch (\RuntimeException $e) { self::assertSame('Administrator access required.', $e->getMessage()); }
+        unset($this->overrides['settings.stageTargets']);
+
+        $targets->save('2024-02', '2', 0, $values, 'stage-target-token');
+        $targets->save('2024-02', '2', 0, $values, 'stage-target-token');
+        $settings = $targets->settings('2024-02', '2');
+        self::assertSame(array('conversations'=>20, 'meetings'=>0, 'instructions'=>null), $settings['current']['values']);
+        self::assertCount(2, $settings['history']);
+        self::assertEquals(array(0, 20), array_column($settings['history'], 'new_value'));
+        self::assertEquals(array(1, 1), array_column($settings['history'], 'entered_by'));
+        self::assertSame(array(null, null), array_column($settings['history'], 'previous_value'));
+
+        $next = array_replace($values, array('conversations'=>'17', 'meetings'=>''));
+        $targets->save('2024-03', '2', 0, $next, 'stage-target-token');
+        try
+        {
+            $targets->save('2024-02', '2', 0, $next, 'stage-target-token');
+            self::fail('A stale version overwrote an earlier save.');
+        }
+        catch (\DomainException $e) { self::assertStringContainsString('changed since', $e->getMessage()); }
+        self::assertSame($settings['current'], $targets->settings('2024-02', '2')['current']);
+        try
+        {
+            $targets->save('2024-02', '2', $settings['current']['version'],
+                array_replace($next, array('conversations'=>array('17'))), 'stage-target-token');
+            self::fail('An array target was accepted.');
+        }
+        catch (\InvalidArgumentException $e) { self::assertStringContainsString('whole number', $e->getMessage()); }
+        $targets->save('2024-02', '2', $settings['current']['version'], $next, 'stage-target-token');
+        $february = $targets->settings('2024-02', '2');
+        self::assertCount(4, $february['history']);
+        self::assertEquals(0, $february['history'][0]['previous_value']);
+        self::assertSame('0', (string) $february['history'][0]['previous_value']);
+        self::assertNull($february['history'][0]['new_value']);
+        self::assertEquals(20, $february['history'][1]['previous_value']);
+        self::assertEquals(17, $february['history'][1]['new_value']);
+        self::assertCount(1, $targets->settings('2024-03', '2')['history']);
+
+        $this->db->query("CREATE TRIGGER reject_stage_target_audit BEFORE INSERT ON history
+            FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture rejects audit'");
+        try
+        {
+            $targets->save('2024-02', '2', $february['current']['version'], $values, 'stage-target-token');
+            self::fail('The update succeeded when audit failed.');
+        }
+        catch (\RuntimeException $e) { self::assertStringContainsString('audit', $e->getMessage()); }
+        finally { $this->db->query('DROP TRIGGER reject_stage_target_audit'); }
+        self::assertSame($february, $targets->settings('2024-02', '2'));
+
+        require_once LEGACY_ROOT . '/modules/install/backupDB.php';
+        $file = tempnam(sys_get_temp_dir(), 'stage-target-backup-');
+        try
+        {
+            \dumpDB($this->db, $file);
+            $restore = glob($file . '.*');
+            natsort($restore);
+            foreach ($restore as $part)
+                foreach (explode('((ENDOFQUERY))', file_get_contents($part)) as $sql)
+                    if (preg_match('/^(DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO) .(settings|history)./', trim($sql)))
+                        self::assertNotFalse($this->db->query(trim($sql)));
+            self::assertSame($february, $targets->settings('2024-02', '2'));
+        }
+        finally { foreach (glob($file . '*') as $part) unlink($part); }
+    }
+
+    public function testStageTargetProgressUsesExactThresholdsAndCalendarCutoff(): void
+    {
+        $this->clientUsers();
+        $targets = new \StageTargets();
+        $this->access = ACCESS_LEVEL_SA;
+        $targets->save('2024-04', '1', '0', array('conversations'=>'20', 'meetings'=>'0', 'instructions'=>''),
+            'stage-target-token');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred) VALUES
+            (200,$this->company,1,500,'2024-03-31 23:59:59'),
+            (200,$this->company,1,500,'2024-04-01 00:00:00'),
+            (200,$this->company,1,500,'2024-04-15 23:59:59'),
+            (200,$this->company,1,500,'2024-04-16 00:00:00'),
+            (200,$this->company,1,500,'2024-05-01 00:00:00')");
+        for ($i = 0; $i < 6; ++$i)
+            $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred)
+                VALUES (200,$this->company,1,500,'2024-04-02 10:30:00')");
+        $r = $targets->report(array('month'=>'2024-04', 'cutoff'=>'2024-04-15', 'measure'=>'conversations', 'recruiter'=>'1'));
+        self::assertSame('mine', $r['scope']);
+        self::assertSame(array(1), array_keys($r['rows']));
+        self::assertSame(15, $r['elapsed']);
+        self::assertSame(array('actual'=>8, 'target'=>20, 'expected'=>10, 'status'=>'Amber', 'partial'=>false),
+            $r['rows'][1]['conversations']);
+        self::assertSame('N/A', $r['rows'][1]['meetings']['status']);
+        self::assertSame(0, $r['rows'][1]['meetings']['actual']);
+        self::assertSame(0, $r['rows'][1]['meetings']['target']);
+        self::assertNull($r['rows'][1]['instructions']['target']);
+        self::assertCount(8, $r['details']);
+        self::assertSame(8, $r['pager']->getTotalRows());
+        self::assertSame('2024-04-01', $r['details'][0]['sourceDate']);
+        self::assertSame('2024-04-15', $r['details'][1]['sourceDate']);
+        $final = $targets->report(array('month'=>'2024-04'));
+        self::assertSame('2024-04-30', $final['cutoff']);
+        self::assertSame(20, $final['rows'][1]['conversations']['expected']);
+        self::assertSame(9, $final['rows'][1]['conversations']['actual']);
+        self::assertSame('Red', $final['rows'][1]['conversations']['status']);
+        self::assertSame(29, $targets->report(array('month'=>'2024-02'))['days']);
+        self::assertNull($targets->report(array('month'=>'2099-01'))['cutoff']);
+        self::assertSame('Green', \StageTargets::progress(10, 20, 15, 30, true)['status']);
+        self::assertSame('Red', \StageTargets::progress(8, 21, 15, 31, true)['status']);
+        self::assertSame('Amber', \StageTargets::progress(1, 30, 1, 29, true)['status']);
+        self::assertSame('N/A', \StageTargets::progress(0, 20, 0, 30, true)['status']);
+        self::assertSame('N/A', \StageTargets::progress(0, 20, 30, 30, false)['status']);
+    }
+
+    public function testStageTargetContentionLeavesTheMonthAndAuditConsistent(): void
+    {
+        $this->clientUsers();
+        $this->access = ACCESS_LEVEL_SA;
+        $targets = new \StageTargets();
+        $values = array('conversations'=>'5', 'meetings'=>'', 'instructions'=>'');
+        $other = new \mysqli(DATABASE_HOST, DATABASE_USER, DATABASE_PASS, DATABASE_NAME);
+        $timeout = (int) $this->db->getAssoc('SELECT @@innodb_lock_wait_timeout AS seconds')['seconds'];
+        try
+        {
+            $this->db->query('SET SESSION innodb_lock_wait_timeout = 1');
+            $other->begin_transaction();
+            $other->query('SELECT user_id FROM user WHERE user_id = 2 FOR UPDATE');
+            try
+            {
+                $targets->save('2024-02', '2', 0, $values, 'stage-target-token');
+                self::fail('The save bypassed the concurrent recruiter lock.');
+            }
+            catch (\mysqli_sql_exception $e) { self::assertSame(1205, $e->getCode()); }
+            self::assertSame(0, $targets->settings('2024-02', '2')['current']['version']);
+            self::assertSame(array(), $targets->settings('2024-02', '2')['history']);
+        }
+        finally
+        {
+            $other->rollback();
+            $other->close();
+            $this->db->query('SET SESSION innodb_lock_wait_timeout = ' . $timeout);
+        }
+        $targets->save('2024-02', '2', 0, $values, 'stage-target-token');
+        self::assertSame(5, $targets->settings('2024-02', '2')['current']['values']['conversations']);
+        self::assertCount(1, $targets->settings('2024-02', '2')['history']);
+    }
+
+    public function testStageTargetPeersDesksAndCoverageFollowNativeVisibility(): void
+    {
+        $this->clientUsers();
+        $targets = new \StageTargets();
+        $this->access = ACCESS_LEVEL_SA;
+        $targets->save('2024-02', '2', '0', array('conversations'=>'3', 'meetings'=>'2', 'instructions'=>'1'), 'stage-target-token');
+        $hidden = $this->clientJob('Restricted stage evidence', 2, 2, 1);
+        $hooked = $this->clientJob('Hook-restricted stage evidence', 2);
+        $this->clientRequirement('Credited instruction', array('instruction'=>'2024-02-12'), $this->job, 'instructed', '1', '2');
+        $this->clientRequirement('Hidden instruction', array('instruction'=>'2024-02-12'), $hidden, 'instructed', '1', '2');
+        $this->clientRequirement('Detached instruction', array('instruction'=>'2024-02-12'), 'NULL', 'instructed', '1', '2');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id) VALUES
+            (200,$this->company,2,500,'2024-02-01',NULL),(200,$this->company,2,500,'2024-02-02',$hidden),
+            (200,$this->company,2,300,'2024-02-02',$hooked),(200,$this->company,1,300,'2024-02-02',NULL)");
+        $this->db->query("UPDATE joborder SET recruiter=3, owner=3, desk_id=1 WHERE joborder_id=$this->job");
+        $this->access = ACCESS_LEVEL_EDIT;
+        $query = array('month'=>'2024-02', 'scope'=>'everything');
+        self::assertSame(array(1), array_keys($targets->report($query)['rows']));
+        try
+        {
+            $targets->report($query + array('recruiter'=>'2', 'measure'=>'instructions'));
+            self::fail('An ordinary recruiter accessed peer details.');
+        }
+        catch (\RuntimeException $e) { self::assertSame('Contributing records unavailable.', $e->getMessage()); }
+        $this->overrides['reports.show'] = ACCESS_LEVEL_SA;
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$hooked.') return false;');
+        try
+        {
+            $desk = $targets->report(array_replace($query, array('scope'=>'desk', 'desk'=>'2', 'recruiter'=>'2', 'measure'=>'instructions')));
+            self::assertArrayHasKey(0, $desk['deskChoices']);
+            self::assertSame(array(2), array_keys($desk['rows']));
+            self::assertSame(1, $desk['rows'][2]['instructions']['actual']);
+            self::assertSame(1, $desk['rows'][2]['conversations']['actual']);
+            self::assertSame(0, $desk['rows'][2]['meetings']['actual']);
+            self::assertCount(1, $desk['details']);
+            self::assertSame('Credited instruction', $desk['details'][0]['brief']);
+            foreach ($desk['rows'][2] as $row)
+            {
+                self::assertTrue($row['partial']);
+                self::assertSame('N/A', $row['status']);
+            }
+            self::assertSame(0, $targets->report($query)['rows'][3]['instructions']['actual']);
+            self::assertSame(array(3), array_keys($targets->report(array_replace($query, array('scope'=>'desk', 'desk'=>'0')))['rows']));
+            $this->overrides['joborders.hidden'] = ACCESS_LEVEL_SA;
+            $full = $targets->report($query);
+            self::assertSame(2, $full['rows'][2]['instructions']['actual']);
+            self::assertSame('Green', $full['rows'][2]['instructions']['status']);
+            $this->overrides['joborders.show'] = ACCESS_LEVEL_DISABLED;
+            self::assertArrayNotHasKey('instructions', $targets->report($query)['rows'][2]);
+            self::assertNull($targets->report($query)['rows'][1]['instructions']['actual']);
+        }
+        finally { unset($_SESSION['hooks']); }
     }
 
     public function testClientCoverageUsesCurrentOwnerAndSharedPolicyAcrossScopes(): void

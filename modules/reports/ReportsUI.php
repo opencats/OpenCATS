@@ -38,6 +38,10 @@ class ReportsUI extends UserInterface
         $action = $this->getAction();
         switch ($action)
         {
+            case 'stageTargets':
+                $this->stageTargets();
+                break;
+
             case 'warningOversight':
                 $this->warningOversight();
                 break;
@@ -109,6 +113,26 @@ class ReportsUI extends UserInterface
                 $this->reports();
                 break;
         }
+    }
+
+    private function stageTargets()
+    {
+        include_once(LEGACY_ROOT . '/lib/StageTargets.php');
+        try
+        {
+            $report = (new StageTargets())->report($_GET);
+        }
+        catch (InvalidArgumentException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, $e->getMessage());
+        }
+        catch (RuntimeException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Stage targets unavailable.');
+        }
+        $this->_template->assign('active', $this);
+        $this->_template->assign('report', $report);
+        $this->_template->display('./modules/reports/StageTargets.tpl');
     }
 
     private function warningOversight()

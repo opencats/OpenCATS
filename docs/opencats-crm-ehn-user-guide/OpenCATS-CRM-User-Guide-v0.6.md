@@ -1,16 +1,16 @@
 # OpenCATS CRM
-## Recruiter and Manager User Guide — Draft v0.5
+## Recruiter and Manager User Guide — Draft v0.6
 
 **Updated:** 3 December 2026\
 **Audience:** Recruiters, desk/team managers and OpenCATS administrators\
-**Coverage:** CRM feature branch through `9b066ed` and Stage 7b-3B, including native Job reopening, recruitment reporting, requirements and client instructions\
+**Coverage:** CRM feature branch through `d399572` and Stage 7b-3C, including Job reopening, requirements, client instructions and recruitment operations reporting\
 **Status:** Guide to the feature branch. Confirm the build available on your installation before using features introduced here.
 
 Home helps you decide **what needs attention, why it matters and what to do next**. Companies, Contacts, Candidates, Job Orders, pipelines, Tasks, Activities and Calendar remain the places where the work is recorded and managed. Home brings the next steps together; it does not replace those records.
 
 The Home screenshots are retained captures from the 18 October 2026 clarity review. They use fictional sample data and a fixed example clock of 15 October 2026. “Today”, warning ages and appointments in the images belong to that example, not the date you read this guide. Some screenshots show a deliberately opened context panel; a fresh Home visit starts with context closed.
 
-Open **Reports** for operational workload, recorded Outcomes and 90-day Conversion. Use **Recruitment requirements** on a Company or Contact to capture a prospective role, and record the client instruction when you receive the go-ahead.
+Open **Reports** for operational workload, client relationship coverage, the business development pipeline, recorded outcomes and 90-day candidate conversion. Use **Recruitment requirements** on a Company or Contact to capture a prospective role, and record the client instruction when you receive the go-ahead.
 
 ## Contents
 
@@ -44,7 +44,7 @@ Open **Reports** for operational workload, recorded Outcomes and 90-day Conversi
 | **Activities** | What actually happened: a call, meeting or other recorded work | Activity supplies context and, where qualifying, evidence for warning recalculation. |
 | **Calendar** | Appointments and scheduled events | Home previews your own appointments today and later. |
 | **Recruitment requirements** | Prospective roles, optional qualification and client instructions | Record from the Company or current Contact and link relevant Activity, a Task or an eligible Job Order. |
-| **Reports** | Recruitment Operations and existing specialist reports | Authorised users can review Activity, workload, follow-up, warnings, Outcomes and Conversion. |
+| **Reports** | Recruitment Operations and existing specialist reports | Authorised users can review Activity, workload, follow-up, warnings, client coverage, business development, recruitment outcomes and conversion. |
 
 Four distinctions prevent most misunderstandings:
 
@@ -481,7 +481,7 @@ Check the link and chronology in the requirement panel. Continue candidate searc
 
 ## 12. Manager reporting
 
-Open **Reports → Recruitment Operations** if your account has access. Select a view, set **Period** to **This week**, **This month**, **This quarter** or **Custom**, then choose the relevant **Recorded by**, **Recruiter**, **Event actor** or **Job desk** filter and select **Apply filters**. The person filter changes meaning with the view. Compare the dates and filters before using results in a team review. **Existing & Specialist Reports** remain on the same page.
+Open **Reports → Recruitment Operations** if your account has access. Choose a view and the **Period**, then select **Apply filters**. Existing views use the relevant **Recorded by**, **Recruiter**, **Event actor** or **Job desk** controls. The two client reports use **Scope** and **Desk for By Desk**. Check the selected dates and filters before using results in a team review. **Existing & Specialist Reports** remain on the same page.
 
 | View | What to read |
 | --- | --- |
@@ -492,8 +492,10 @@ Open **Reports → Recruitment Operations** if your account has access. Select a
 | **Warnings & Follow-up** | Current warning conditions in your available scope. Relationship follow-up covers your eligible accounts. Review reasons and source records before concluding an issue is resolved. |
 | **Recruitment Progress & Outcomes** | Distinct Candidate–Job pairs that reached each recorded stage during the selected period. Use the comparable-period table and milestone details to investigate recorded volumes. |
 | **Candidate Progress & Conversion** | First-submission cohorts and subsequent Interviewing, Offered and Placed milestones using a 90-day observation window. Rates use pairs that have completed that window. |
+| **Client Relationship Coverage** | Current contact and follow-up coverage for eligible Companies, plus a separate count of Activity in the selected period. |
+| **Business Development and Client Pipeline** | Recorded client engagement, requirement and instruction events, identified requirement conversion, current Active Job coverage and recruitment outcomes. |
 
-Charts have accompanying count tables. Open a contributing Candidate, Job Order, Task or Company through its link to examine the source. **N/A** or an access message means the figure is unavailable for that scope. Check your permissions and selected filters before drawing conclusions from an empty view. Counts can change when the retained source records or authorised population change.
+Charts have accompanying count tables. Open a contributing Candidate, Job Order, Task or Company through its link to examine the source. **N/A** means the evidence is unavailable or the rate has no eligible denominator. A visible zero is a measured count for the selected scope. Check your permissions and selected filters before drawing conclusions from an empty view. Counts can change when the retained source records or authorised population change.
 
 ### A practical manager review
 
@@ -501,6 +503,7 @@ Charts have accompanying count tables. Open a contributing Candidate, Job Order,
 2. Check **Desk Workload** and **Follow-up & Candidate Care** for current assignments and overdue commitments. Open the underlying records where clarification is needed.
 3. Use **Activity & Engagement** to see what was recorded, then use **Warnings & Follow-up** for conditions that need investigation. If available, use **Warning oversight** to inspect review decisions and reasons.
 4. Use **Recruitment Progress & Outcomes** for milestones in the period. Choose **Candidate Progress & Conversion** when asking how first-submission cohorts progressed.
+5. Use **Client Relationship Coverage** to find accounts that need attention. Use **Business Development and Client Pipeline** to review recorded engagement, instructions and delivery.
 
 ### Read Recruitment Progress & Outcomes
 
@@ -521,6 +524,39 @@ For example, if 24 pairs were submitted and 20 have completed 90 days, the rate 
 
 *Conversion example. Capture from the authenticated Stage 7b-2 synthetic fixture. The dates and totals belong to the sample.*
 
+### Choose a scope for the client reports
+
+1. Open **Client Relationship Coverage** or **Business Development and Client Pipeline**.
+2. Leave **Scope** on **Mine** for your own work. To cover a colleague’s Desk, choose **By Desk** and select **Desk for By Desk**. Your own Desk is suggested where available. Choose **Unassigned Desk** when it appears to see eligible work without a Desk.
+3. Choose **Everything** to include every eligible record you can access. These choices are available to recruiters and managers with report access.
+4. Set **Period** and select **Apply filters**. Check **Active scope** at the top. Select a count to see its **contributing records**. Open the source link to review the Company, Activity context, requirement, Job or Candidate.
+
+### Read Client Relationship Coverage
+
+**Current relationship coverage** counts eligible Companies once, even if they have Jobs on several Desks. **Mine** follows the current Company owner and **By Desk** follows that owner’s current Desk. Eligibility follows the configured tier and lifecycle policy and requires an active owner.
+
+| Measure | What it tells you |
+| --- | --- |
+| **Within contact policy** | The latest readable conversation or meeting on the Company or a current Contact falls within the configured interval. |
+| **Qualifying next action** | A readable open or in-progress relationship follow-up is due within the policy horizon. |
+| **Overdue follow-up** | A qualifying follow-up was due before today. |
+| **Stale** and **No recorded meaningful contact** | Stale includes Companies outside contact policy and those with no readable conversation or meeting. Check the detail before deciding how to follow up. |
+
+One Company can contribute to several measures. Changing **Period** affects **Selected-period client activity**, which shows recorded Activities on eligible Companies and their current Contacts. It leaves the current coverage snapshot unchanged.
+
+### Read Business Development and Client Pipeline
+
+| Section | How scope is applied |
+| --- | --- |
+| **Client engagement in the period** | **Mine** uses the Activity recorder. **By Desk** uses that person’s current Desk. Call attempts include recorded conversations, messages, missed calls and calls without recorded contact. |
+| **Requirements and instructions in the period** | **Mine** uses the originator for identification, the recorded operator for qualification and the credited acquirer for instruction. **By Desk** uses each person’s current Desk. |
+| **Identified requirement conversion** | Uses the originator and their current Desk. The dates select requirements identified in the period, and the displayed cutoff determines which linked instructions count. |
+| **Current active Job coverage** and **Recruitment outcomes in the period** | Use the current Job recruiter and Job Desk. The first is a snapshot and shows Jobs with a dated open follow-up. Outcomes count distinct Candidate–Job pairs per milestone in the selected period. Historical milestone credit remains **Unknown**. |
+
+If four eligible requirements were identified in October and one received a valid instruction in November, a report run after that instruction shows **1 of 4 (25.0%)** for the October cohort. That instruction belongs in November’s period acquisition count. Direct instructions count in acquisitions and sit outside the identified cohort. Voided, missing or inaccessible Job links cannot count as wins. With no eligible requirements, conversion is **N/A**.
+
+In contributing records, check the acquirer, recording operator and current Job assignments separately. **Unknown** indicates missing historical credit. **Unassigned** indicates missing current responsibility. Use **Everything** to include readable records where attribution is Unknown.
+
 ### Review warnings with managerial access
 
 Open **Warning oversight** from Reports or **View review decisions and reasons** in Recruitment Operations where available. Start with the outstanding source conditions, then filter by **Rule**, **State**, reviewing user or a specific Company ID. Open the native record to check the reason, responsibility, latest review and next review date. The view is limited to the records and warnings your account can inspect.
@@ -529,7 +565,7 @@ A recruiter’s **Remind Later** or **Close** decision changes their personal qu
 
 ### Reporting coverage
 
-The current reports cover Activity, workload, follow-up, warnings, Outcomes and Conversion. Stage 7b-3B adds the underlying requirement and instruction records. Business Development and Client Pipeline reporting, performance targets and RAG, and assisted follow-up belong to later stages.
+Recruitment Operations also includes existing workload, warning and follow-up views. Performance targets, red/amber/green ratings and assisted follow-up belong to later stages.
 
 ## 13. Administrator and rollout notes
 
@@ -558,7 +594,7 @@ Handover updates the selected current responsibilities and records the changes i
 
 ### Release readiness
 
-The Stage 7b-3B branch passed the maintainer’s PHP 8.5.12 Docker integration run with 215 tests and 3,606 assertions. Both Behat suites passed in the earlier same-day run. Stage 7b-3B still has PHP 8.4.1 and authenticated desktop and narrow-width checks open.
+The maintainer reports full branch regression passes on PHP 8.4.1 and PHP 8.5 through Stage 7b-3C. Both new reports passed authenticated desktop and 390-pixel Chrome checks. The earlier capture journey still has its own desktop and narrow-width visual acceptance pending. Stage 7b-3C requires no additional schema migration.
 
 Before rollout, confirm the build and schema, permissions, backup and restore, configured policy and accepted regression results. Revision 403 is required for requirement capture. Historic data migration has its own mapping and rehearsal.
 
@@ -578,6 +614,8 @@ Before rollout, confirm the build and schema, permissions, backup and restore, c
 | Record a prospective role or client go-ahead | Company or Contact → **Recruitment requirements**. Use Job Show → **Client instruction** for a direct instruction. |
 | Reopen a Full or Closed Job for new vacancies | Use **Reopen Job Order**, then check the active Job and its pipeline. |
 | Review recorded work, workload or warnings | **Reports → Recruitment Operations**. Use **Warning oversight** where authorised. |
+| Check client contact and follow-up coverage | **Client Relationship Coverage**. Choose **By Desk** to cover a colleague’s Desk. |
+| Review client engagement, instructions or the requirement cohort | **Business Development and Client Pipeline**. Check the scope labels and report cutoff. |
 | Compare recorded milestones or conversion | **Recruitment Progress & Outcomes** for period counts, **Candidate Progress & Conversion** for first-submission rates. |
 | Reassign work when a user leaves | **Settings → Users → Handover**. Preview and confirm each eligible page. |
 
@@ -622,11 +660,11 @@ Before rollout, confirm the build and schema, permissions, backup and restore, c
 | 5 | `activity-mixed-company-1920-1080-full.png` | Whole-page hierarchy and supporting accounts, jobs and Calendar. |
 | Conversion example | `summary-1440.png`, Stage 7b-2 corrective fixture | Report navigation, submitted counts and rates based on a full 90-day observation window. |
 
-The Home and Conversion examples use fictional fixture records. The ZIP contains the editable Markdown and image files. The standalone HTML embeds those images. The new requirement procedures draw on the native screens and regression evidence. Authenticated desktop and narrow-width screenshots for Stage 7b-3B remain open.
+The Home and Conversion examples use fictional fixture records. The client report instructions draw on the implemented templates and authenticated desktop and narrow-width checks. Authenticated desktop and narrow-width screenshots for the requirement capture journey remain open.
 
 ### Documentation basis and boundaries
 
-This edition revises v0.4 against the feature branch through Stage 7b-3B and Roadmap v0.21. It updates the earlier provisional Job reopening, Active workload and reporting guidance with the implemented workflows. Use the actual installation to verify the available controls and permissions.
+This edition follows the feature branch through Stage 7b-3C and Roadmap v0.22. It adds the two client reporting workflows and preserves the earlier guidance for requirements, instructions and Candidate–Job conversion. Check the available controls and permissions in your installation.
 
 ### Before publishing as a release manual
 
@@ -644,3 +682,4 @@ This edition revises v0.4 against the feature branch through Stage 7b-3B and Roa
 | 0.3 | 27 October 2026 | Added provisional Job Order status and reopening guidance. |
 | 0.4 | 27 October 2026 | Reconciled documentation with branch HEAD `83d73de04`: Stage 7a operational Reports, committed administrator handover, clarified uncommitted Stage 7b and Job reopening. |
 | 0.5 | 3 December 2026 | Reconciled v0.4 with native Job reopening, Active workload, Outcomes, 90-day Conversion and requirement and instruction capture through Stage 7b-3B. Updated administrator handover and warning oversight guidance. |
+| 0.6 | 3 December 2026 | Added Client Relationship Coverage and Business Development and Client Pipeline, including scope selection, drill-down, attribution and the identified requirement cohort. Recorded the full PHP regression and browser results. |

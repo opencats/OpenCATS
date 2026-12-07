@@ -122,7 +122,7 @@ class ActivityEntries
 
 
     /** Recorded Activity, credited to entered_by; date boundaries use the session offset. */
-    public function getOperationsRows($start, $end, $clientReportJobs = null)
+    public function getOperationsRows($start, $end, $clientReportJobs = null, ?array $targetActors = null)
     {
         foreach (array($start, $end) as $date)
             if (!is_string($date) || !DateUtility::isValidDatabaseDateTime($date . ' 00:00:00'))
@@ -131,10 +131,20 @@ class ActivityEntries
             $_SESSION['CATS']->getAccessLevel('activity.listByViewDataGrid') < ACCESS_LEVEL_READ) return;
         if ($clientReportJobs && ($_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ ||
             $_SESSION['CATS']->getAccessLevel('companies.show') < ACCESS_LEVEL_READ)) return;
+        $targets = $targetActors !== null;
+        if ($targets)
+        {
+            if (!$clientReportJobs) throw new InvalidArgumentException('Stage targets require client Activity.');
+            if ($_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_SA)
+                $targetActors = array_intersect($targetActors, array((int) $_SESSION['CATS']->getUserID()));
+            if (!$targetActors) return;
+        }
+        $readable = $this->readableSourceSQL();
         $offset = (float) $_SESSION['CATS']->getTimeZoneOffset();
         $from = date('Y-m-d H:i:s', strtotime($start . ' 00:00:00') - (int) ($offset * 3600));
         $until = date('Y-m-d H:i:s', strtotime($end . ' 00:00:00 +1 day') - (int) ($offset * 3600));
         $after = 0;
+        $restricted = array();
         do
         {
             $rows = $this->_db->getAllAssoc("SELECT a.activity_id AS id, a.entered_by AS actor, a.type,
@@ -143,22 +153,31 @@ class ActivityEntries
                 CASE a.data_item_type WHEN 100 THEN CONCAT_WS(' ',c.first_name,c.last_name)
                     WHEN 200 THEN co.name WHEN 300 THEN CONCAT_WS(' ',ct.first_name,ct.last_name)
                     WHEN 400 THEN j.title END AS title" . ($clientReportJobs ?
-                    ', COALESCE(co.company_id,client.company_id) AS companyID' : '') . "
+                    ', COALESCE(co.company_id,client.company_id) AS companyID' : '') .
+                    ($targets ? ", ($readable) AS readable, CASE WHEN $readable THEN a.notes END AS notes" : '') . "
                 FROM activity a
                 LEFT JOIN candidate c ON a.data_item_type=100 AND c.candidate_id=a.data_item_id
                 LEFT JOIN company co ON a.data_item_type=200 AND co.company_id=a.data_item_id
                 LEFT JOIN contact ct ON a.data_item_type=300 AND ct.contact_id=a.data_item_id
                 LEFT JOIN joborder j ON j.joborder_id=a.joborder_id" . ($clientReportJobs ?
                     ' LEFT JOIN company client ON client.company_id=ct.company_id AND ct.left_company=0' : '') . "
-                WHERE " . $this->readableSourceSQL() . ($clientReportJobs ?
+                WHERE " . ($targets ? 'a.entered_by IN (' . implode(',', array_map('intval', $targetActors)) . ')
+                    AND a.type IN (' . ACTIVITY_CALL_TALKED . ',' . ACTIVITY_MEETING . ')
+                    AND (COALESCE(a.joborder_id,0)<=0 OR j.joborder_id IS NOT NULL)' : $readable) . ($clientReportJobs ?
                     ' AND (co.company_id IS NOT NULL OR client.company_id IS NOT NULL)' : '') . "
                 AND a.date_occurred >= " . $this->_db->makeQueryString($from) . ' AND a.date_occurred < ' . $this->_db->makeQueryString($until) .
                 ' AND a.activity_id > ' . $after . ' ORDER BY a.activity_id LIMIT 200');
             foreach ($rows as $row)
             {
                 $after = (int) $row['id'];
-                if (!$clientReportJobs || $row['jobID'] <= 0 || $clientReportJobs->passesReportShowHook($row['jobID']))
+                if ((!$targets || $row['readable']) &&
+                    (!$clientReportJobs || $row['jobID'] <= 0 || $clientReportJobs->passesReportShowHook($row['jobID'])))
                     yield $row;
+                elseif ($targets && !isset($restricted[$row['actor']][$row['type']]))
+                {
+                    $restricted[$row['actor']][$row['type']] = true;
+                    yield array('actor'=>$row['actor'], 'type'=>$row['type'], 'restricted'=>true);
+                }
             }
         } while (count($rows) === 200);
     }

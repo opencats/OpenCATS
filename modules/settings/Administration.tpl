@@ -32,6 +32,14 @@
                                 </div>
                             </div></div>
                             <?php endif; ?>
+                            <?php if ($_SESSION['CATS']->getRealAccessLevel() >= ACCESS_LEVEL_SA && $this->getUserAccessLevel('settings.stageTargets') >= ACCESS_LEVEL_SA): ?>
+                            <div class="list-group-item"><div class="row g-2">
+                                <div class="col-sm-4 col-lg-3 fw-semibold">
+                                    <a href="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>?m=settings&amp;a=stageTargets">Stage Targets</a>
+                                </div>
+                                <div class="col-sm-8 col-lg-9">Set monthly targets for individual recruiters and review changes.</div>
+                            </div></div>
+                            <?php endif; ?>
                             <?php if ($_SESSION['CATS']->getRealAccessLevel() >= ACCESS_LEVEL_SA && $this->getUserAccessLevel('settings.relationshipAttention') >= ACCESS_LEVEL_SA): ?>
                             <div class="list-group-item"><div class="row g-2">
                                 <div class="col-sm-4 col-lg-3 fw-semibold">

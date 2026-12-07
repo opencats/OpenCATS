@@ -32,17 +32,61 @@ class RecruitmentRequirements
         throw new RuntimeException('Requirement or association unavailable.');
     }
 
-    private function visibility($includeCredit = false)
+    private function sourceJoins($includeCredit = false)
     {
-        $contact = $this->can('contacts.show') ? 'ct.contact_id IS NOT NULL' : '0';
-        $hidden = $this->can('joborders.hidden', ACCESS_LEVEL_SA) ? '' : ' AND COALESCE(j.is_admin_hidden,0)=0';
         $creditJoins = $includeCredit ? ' LEFT JOIN user originator ON originator.user_id=r.originator
             LEFT JOIN user acquirer ON acquirer.user_id=r.acquirer' : '';
         return " FROM recruitment_requirement r JOIN company co ON co.company_id=r.company_id
             LEFT JOIN contact ct ON ct.contact_id=r.contact_id
-            LEFT JOIN joborder j ON j.joborder_id=r.joborder_id $creditJoins
-            WHERE (r.contact_id IS NULL OR $contact) AND (r.joborder_id IS NULL OR
+            LEFT JOIN joborder j ON j.joborder_id=r.joborder_id $creditJoins";
+    }
+
+    private function sourceVisibility()
+    {
+        $contact = $this->can('contacts.show') ? 'ct.contact_id IS NOT NULL' : '0';
+        $hidden = $this->can('joborders.hidden', ACCESS_LEVEL_SA) ? '' : ' AND COALESCE(j.is_admin_hidden,0)=0';
+        return "(r.contact_id IS NULL OR $contact) AND (r.joborder_id IS NULL OR
             (j.joborder_id IS NOT NULL AND j.company_id=r.company_id $hidden))";
+    }
+
+    private function visibility($includeCredit = false)
+    {
+        return $this->sourceJoins($includeCredit) . ' WHERE ' . $this->sourceVisibility();
+    }
+
+    public static function isEffectiveInstruction($row)
+    {
+        $date = $row['instruction_date'];
+        return $row['disposition'] === 'instructed' && $row['joborder_id'] &&
+            DateUtility::isValidDatabaseDateTime($date . ' 00:00:00') && $date > '1000-01-01';
+    }
+
+    /** Return readable instruction facts and only a coverage marker for restricted evidence. */
+    public function getStageTargetRows($start, $end, JobOrders $reportJobs, array $actors)
+    {
+        if (!$this->can('reports.show') || !$this->can('companies.show') || !$this->can('joborders.show')) return;
+        if (!$this->can('reports.show', ACCESS_LEVEL_SA))
+            $actors = array_intersect($actors, array((int) $this->session->getUserID()));
+        if (!$actors) return;
+        $rows = $this->db->getAllAssoc('SELECT r.requirement_id, r.company_id, r.brief, r.acquirer,
+            r.disposition, r.joborder_id, r.instruction_date, j.title AS jobTitle, (' . $this->sourceVisibility() .
+            ') AS readable' . $this->sourceJoins() . " WHERE r.disposition = 'instructed'
+            AND j.company_id=r.company_id AND (r.contact_id IS NULL OR ct.contact_id IS NOT NULL)
+            AND r.acquirer IN (" . implode(',', array_map('intval', $actors)) . ')
+            AND r.instruction_date BETWEEN ' . $this->sqlValue($start) . ' AND ' . $this->sqlValue($end) .
+            ' ORDER BY r.requirement_id');
+        $restricted = array();
+        foreach ($rows as $row)
+        {
+            if (!self::isEffectiveInstruction($row)) continue;
+            if ($row['readable'] && $reportJobs->passesReportShowHook($row['joborder_id']))
+                yield $row;
+            elseif (!isset($restricted[$row['acquirer']]))
+            {
+                $restricted[$row['acquirer']] = true;
+                yield array('acquirer'=>$row['acquirer'], 'restricted'=>true);
+            }
+        }
     }
 
     /** Period facts plus effective links for the identified cohort, even after period end. */

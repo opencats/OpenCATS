@@ -238,6 +238,47 @@ class SettingsUI extends UserInterface
         }
     }
 
+    private function stageTargets()
+    {
+        include_once(LEGACY_ROOT . '/lib/StageTargets.php');
+        $targets = new StageTargets();
+        $conflict = '';
+        try
+        {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST')
+            {
+                try
+                {
+                    $targets->save($_POST['month'] ?? null, $_POST['recruiter'] ?? null, $_POST['version'] ?? null,
+                        $_POST['targets'] ?? null, $_POST['csrfToken'] ?? null);
+                    CATSUtility::transferRelativeURI(http_build_query(array('m'=>'settings', 'a'=>'stageTargets',
+                        'month'=>$_POST['month'], 'recruiter'=>$_POST['recruiter'], 'saved'=>'1')));
+                    return;
+                }
+                catch (DomainException $e)
+                {
+                    $conflict = $e->getMessage();
+                }
+            }
+            $input = $conflict === '' ? $_GET : $_POST;
+            $settings = $targets->settings($input['month'] ?? null, $input['recruiter'] ?? null);
+        }
+        catch (InvalidArgumentException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, $e->getMessage());
+        }
+        catch (RuntimeException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Stage target settings unavailable.');
+        }
+        $this->_template->assign('active', $this);
+        $this->_template->assign('subActive', 'Administration');
+        $this->_template->assign('settings', $settings);
+        $this->_template->assign('conflict', $conflict);
+        $this->_template->assign('saved', $conflict === '' && ($_GET['saved'] ?? null) === '1');
+        $this->_template->display('./modules/settings/StageTargets.tpl');
+    }
+
     private function relationshipAttention()
     {
         $settings = new CompanySettings();
@@ -396,6 +437,10 @@ class SettingsUI extends UserInterface
 
         switch ($action)
         {
+            case 'stageTargets':
+                $this->stageTargets();
+                break;
+
             case 'handover':
                 if ($this->_realAccessLevel < ACCESS_LEVEL_SA ||
                     $this->getUserAccessLevel('settings.handover') < ACCESS_LEVEL_SA ||

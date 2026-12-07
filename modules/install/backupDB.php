@@ -98,10 +98,11 @@ function dumpDB($db, $file, $useStatus = false, $splitFiles = true)
             );
         }
 
-        // Preserve operational audit history for Tasks, requirements and personal warning reviews.
+        // Preserve operational audit history, including changes to monthly stage targets.
         $sql = 'SELECT * FROM ' . $table;
         if ($table == 'history') $sql .= ' WHERE data_item_type IN (' . DATA_ITEM_TASK . ', ' .
-            DATA_ITEM_REQUIREMENT . ") OR the_field = 'warning_review'";
+            DATA_ITEM_REQUIREMENT . ") OR the_field = 'warning_review' OR (data_item_type = " . DATA_ITEM_USER .
+            " AND LEFT(the_field, 13) = 'stage_target.')";
 
         $index = 0;
         $db->query($sql);

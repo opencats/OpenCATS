@@ -501,8 +501,7 @@ class Statistics
                     $identified = $periodDate($req['identified_at']);
                     $qualified = $periodDate($req['qualified_at']);
                     $date = $req['instruction_date'];
-                    $effective = $req['disposition'] === 'instructed' && $req['joborder_id'] &&
-                        DateUtility::isValidDatabaseDateTime($date . ' 00:00:00') && $date > '1000-01-01';
+                    $effective = RecruitmentRequirements::isEffectiveInstruction($req);
                     $neverInstructed = in_array($req['disposition'], array('open','closed'), true) &&
                         !$req['joborder_id'] && !$date && !$req['acquirer'] && !$req['instruction_request'] &&
                         empty($req['everInstructed']);
