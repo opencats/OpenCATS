@@ -200,7 +200,7 @@ class Attachments
             $this->_db->makeQueryInteger($attachmentID)
         );
 
-        $queryResult = (boolean) $this->_db->query($sql);
+        $queryResult = (bool) $this->_db->query($sql);
 
         $this->updateSiteSize();
 
@@ -251,7 +251,7 @@ class Attachments
             $this->_db->makeQueryInteger($attachmentID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -455,7 +455,7 @@ class Attachments
             $this->_db->makeQueryInteger($attachmentID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**

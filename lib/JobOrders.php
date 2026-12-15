@@ -755,7 +755,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -778,7 +778,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -820,7 +820,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     public function checkOpenings($regardingID)

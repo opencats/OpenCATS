@@ -970,7 +970,7 @@ class Candidates
             $this->_db->makeQueryInteger($candidateID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -1118,7 +1118,7 @@ class Candidates
             $this->_db->makeQueryInteger($candidateID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     public function checkDuplicity($firstName, $middleName, $lastName, $email1, $email2, $phoneHome, $phoneCell, $phoneWork, $address, $city)

@@ -97,7 +97,7 @@ class CATSSession
             $this->_storedBuild = CATSUtility::getBuild();
         }
 
-        return (integer) $this->_storedBuild;
+        return (int) $this->_storedBuild;
     }
 
     /**
@@ -554,7 +554,7 @@ class CATSSession
     {
         if (isset($this->_checkBoxes[$name]))
         {
-            return (boolean) $this->_checkBoxes[$name];
+            return (bool) $this->_checkBoxes[$name];
         }
 
         return false;
@@ -593,7 +593,7 @@ class CATSSession
      */
     public function setTimeDateLocalization($timeZone, $dateFormat, $isTimeFormat24 = false)
     {
-        $timeZone = (integer) $timeZone;
+        $timeZone = (int) $timeZone;
 
         $this->_timeZone       = $timeZone;
         $this->_timeZoneOffset = $timeZone - OFFSET_GMT;

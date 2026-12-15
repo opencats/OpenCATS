@@ -43,7 +43,7 @@ class Site
             $this->_db->makeQueryString($name)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -70,7 +70,7 @@ class Site
             ($isTimeFormat24 ? 1 : 0)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -89,7 +89,7 @@ class Site
             $this->_db->makeQueryString($countryCode)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**

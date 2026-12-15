@@ -129,7 +129,7 @@ class DocumentToText
                 return $this->_readTextFile($fileName);
                 break;
 
-            case DOCUMENT_TYPE_RTF;
+            case DOCUMENT_TYPE_RTF:
                 $this->_rawOutput = $this->rtf2text($fileName);
                 if ($this->_rawOutput == null)
                 {
