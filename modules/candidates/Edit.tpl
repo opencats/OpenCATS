@@ -249,8 +249,8 @@
                                 </div>
                             </div>
                         </div>
-                    <?php endif; ?>
-                        <div class="card card-body p-2 mb-2" <?php if (!$this->EEOSettingsRS['canSeeEEOInfo']): ?>style="display:none;"<?php endif; ?>>
+                    <?php else: ?>
+                        <div class="card card-body p-2 mb-2">
 
                          <?php if ($this->EEOSettingsRS['genderTracking'] == 1): ?>
                              <div class="row g-2 align-items-start mb-2">
@@ -313,7 +313,8 @@
                                 </div>
                              </div>
                          <?php endif; ?>
-                    </div>
+                        </div>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <div class="card card-body p-2 mb-2">

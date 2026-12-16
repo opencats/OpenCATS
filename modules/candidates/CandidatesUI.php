@@ -1414,10 +1414,16 @@ class CandidatesUI extends UserInterface
         $notes           = $this->getTrimmedInput('notes', $_POST);
         $webSite         = $this->getTrimmedInput('webSite', $_POST);
         $bestTimeToCall  = $this->getTrimmedInput('bestTimeToCall', $_POST);
-        $gender          = $this->getTrimmedInput('gender', $_POST);
-        $race            = $this->getTrimmedInput('race', $_POST);
-        $veteran         = $this->getTrimmedInput('veteran', $_POST);
-        $disability      = $this->getTrimmedInput('disability', $_POST);
+        $EEOSettingsRS = (new EEOSettings())->getAll();
+        $canEditEEO = $EEOSettingsRS['enabled'] == 1 && $EEOSettingsRS['canSeeEEOInfo'];
+        $gender = $canEditEEO && $EEOSettingsRS['genderTracking'] == 1 && isset($_POST['gender'])
+            ? $this->getTrimmedInput('gender', $_POST) : null;
+        $race = $canEditEEO && $EEOSettingsRS['ethnicTracking'] == 1 && isset($_POST['race'])
+            ? $this->getTrimmedInput('race', $_POST) : null;
+        $veteran = $canEditEEO && $EEOSettingsRS['veteranTracking'] == 1 && isset($_POST['veteran'])
+            ? $this->getTrimmedInput('veteran', $_POST) : null;
+        $disability = $canEditEEO && $EEOSettingsRS['disabilityTracking'] == 1 && isset($_POST['disability'])
+            ? $this->getTrimmedInput('disability', $_POST) : null;
 
         /* Candidate source list editor. */
         $sourceCSV = $this->getTrimmedInput('sourceCSV', $_POST);
@@ -2878,10 +2884,16 @@ class CandidatesUI extends UserInterface
         $notes           = $this->getTrimmedInput('notes', $_POST);
         $webSite         = $this->getTrimmedInput('webSite', $_POST);
         $bestTimeToCall  = $this->getTrimmedInput('bestTimeToCall', $_POST);
-        $gender          = $this->getTrimmedInput('gender', $_POST);
-        $race            = $this->getTrimmedInput('race', $_POST);
-        $veteran         = $this->getTrimmedInput('veteran', $_POST);
-        $disability      = $this->getTrimmedInput('disability', $_POST);
+        $EEOSettingsRS = (new EEOSettings())->getAll();
+        $canEditEEO = $EEOSettingsRS['enabled'] == 1 && $EEOSettingsRS['canSeeEEOInfo'];
+        $gender = $canEditEEO && $EEOSettingsRS['genderTracking'] == 1
+            ? $this->getTrimmedInput('gender', $_POST) : '';
+        $race = $canEditEEO && $EEOSettingsRS['ethnicTracking'] == 1
+            ? $this->getTrimmedInput('race', $_POST) : '';
+        $veteran = $canEditEEO && $EEOSettingsRS['veteranTracking'] == 1
+            ? $this->getTrimmedInput('veteran', $_POST) : '';
+        $disability = $canEditEEO && $EEOSettingsRS['disabilityTracking'] == 1
+            ? $this->getTrimmedInput('disability', $_POST) : '';
 
         /* Candidate source list editor. */
         $sourceCSV = $this->getTrimmedInput('sourceCSV', $_POST);

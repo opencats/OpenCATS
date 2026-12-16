@@ -386,11 +386,7 @@ class CareersUI extends UserInterface
                 $candidate['isHot'] ? true : false,
                 '',
                 '',
-                $candidate['eeoGender'],
-                $candidate['eeoEthnicType'],
-                $candidate['eeoVeteranType'],
-                $candidate['eeoDisabilityStatus'],
-                $country
+                country: $country
             );
 
             $uploadResume = FileUtility::getUploadFileFromPost('careerportaladd', 'file');

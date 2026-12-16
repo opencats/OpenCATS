@@ -2913,6 +2913,12 @@ class SettingsUI extends UserInterface
             case DATA_ITEM_CANDIDATE:
                 $candidates = new Candidates();
                 $data = $candidates->get($dataItemID);
+                if (!$_SESSION['CATS']->canSeeEEOInfo())
+                {
+                    // ItemHistory.tpl also uses these keys to select revision values.
+                    unset($data['eeoEthnicType'], $data['eeoVeteranType'], $data['eeoDisabilityStatus'],
+                        $data['eeoGender'], $data['eeoGenderText']);
+                }
                 break;
 
             case DATA_ITEM_JOBORDER:

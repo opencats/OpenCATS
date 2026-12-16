@@ -222,10 +222,10 @@ class Candidates
      * @param string Misc. candidate notes.
      * @param string Candidate's personal web site.
      * @param integer Owner user ID.
-     * @param string EEO gender, or '' to not specify.
-     * @param string EEO gender, or '' to not specify.
-     * @param string EEO veteran status, or '' to not specify.
-     * @param string EEO disability status, or '' to not specify.
+     * @param string|null EEO gender, or null to preserve the stored value.
+     * @param string|null EEO ethnicity, or null to preserve the stored value.
+     * @param string|null EEO veteran status, or null to preserve the stored value.
+     * @param string|null EEO disability status, or null to preserve the stored value.
      * @return boolean True if successful; false otherwise.
      */
     public function update($candidateID, $isActive, $firstName, $middleName, $lastName,
@@ -233,7 +233,7 @@ class Candidates
         $city, $state, $zip, $source, $keySkills, $dateAvailable,
         $currentEmployer, $canRelocate, $currentPay, $desiredPay,
         $notes, $webSite, $bestTimeToCall, $owner, $isHot, $email, $emailAddress,
-        $gender = '', $race = '', $veteran = '', $disability = '', $country = false)
+        $gender = null, $race = null, $veteran = null, $disability = null, $country = false)
     {
         if ($country === false)
         {
@@ -245,6 +245,24 @@ class Candidates
                 ",\n                country               = %s,\n",
                 $this->_db->makeQueryStringOrNULL($country)
             );
+        }
+
+        $eeoSQL = '';
+        if ($race !== null)
+        {
+            $eeoSQL .= ', eeo_ethnic_type_id = ' . $this->_db->makeQueryInteger($race);
+        }
+        if ($veteran !== null)
+        {
+            $eeoSQL .= ', eeo_veteran_type_id = ' . $this->_db->makeQueryInteger($veteran);
+        }
+        if ($disability !== null)
+        {
+            $eeoSQL .= ', eeo_disability_status = ' . $this->_db->makeQueryString($disability);
+        }
+        if ($gender !== null)
+        {
+            $eeoSQL .= ', eeo_gender = ' . $this->_db->makeQueryString($gender);
         }
 
         $sql = sprintf(
@@ -277,11 +295,7 @@ class Candidates
                 web_site              = %s,
                 best_time_to_call     = %s,
                 owner                 = %s,
-                date_modified         = NOW(),
-                eeo_ethnic_type_id    = %s,
-                eeo_veteran_type_id   = %s,
-                eeo_disability_status = %s,
-                eeo_gender            = %s
+                date_modified         = NOW()%s
             WHERE
                 candidate_id = %s",
             ($isActive ? '1' : '0'),
@@ -311,10 +325,7 @@ class Candidates
             $this->_db->makeQueryString($webSite),
             $this->_db->makeQueryString($bestTimeToCall),
             $this->_db->makeQueryInteger($owner),
-            $this->_db->makeQueryInteger($race),
-            $this->_db->makeQueryInteger($veteran),
-            $this->_db->makeQueryString($disability),
-            $this->_db->makeQueryString($gender),
+            $eeoSQL,
             $this->_db->makeQueryInteger($candidateID)
         );
 
