@@ -65,7 +65,7 @@ function saveListRow(rowNumber, sessionCookie)
                 document.getElementById("savedListRowAjaxing"+rowNumber).style.display = "none";
                 document.getElementById("savedListRowEditing"+rowNumber).style.display = "none";
                 document.getElementById("savedListRow"+rowNumber).style.display = "";
-                document.getElementById("savedListRowDescriptionArea"+rowNumber).innerHTML = document.getElementById("savedListRowInput"+rowNumber).value;
+                document.getElementById("savedListRowDescriptionArea"+rowNumber).textContent = document.getElementById("savedListRowInput"+rowNumber).value;
                 break;
 
             case "collision":

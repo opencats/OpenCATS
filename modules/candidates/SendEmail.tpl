@@ -19,7 +19,7 @@
                 Your e-mail has been successfully sent to the following recipients:
                 <blockquote>
                 <?php
-                echo $this->success_to;
+                $this->_($this->success_to);
                 ?>
                 </blockquote></div>
 
@@ -61,7 +61,7 @@
                         <form name="emailForm" id="emailForm" action="<?php echo(CATSUtility::getIndexName()); ?>?m=candidates&amp;a=emailCandidates" method="post" onsubmit="return checkEmailForm(document.emailForm);" autocomplete="off" enctype="multipart/form-data">
                         <input type="hidden" name="postback" id="postback" value="postback">
                         <?php foreach($this->recipients as $data): ?>
-                            <input type="hidden" name="candidateID[]" value="<?php echo($data['email1'].'='.$data['candidate_id'])?>">
+                            <input type="hidden" name="candidateID[]" value="<?php echo Template::escapeAttr($data['email1'] . '=' . $data['candidate_id']); ?>">
                         <?php endforeach; ?>
                         <div>
                             <div class="row g-2 align-items-start mb-2">
@@ -69,7 +69,7 @@
                                     <label for="emailTo" class="form-label small mb-1">To</label>
                                 </div>
                                 <div class="col-12 col-sm">
-                                    <textarea class="form-control form-control-sm" id="emailTo" name="emailTo" rows="2" cols="90" tabindex="99" readonly><?php echo($emailTo); ?></textarea>
+                                    <textarea class="form-control form-control-sm" id="emailTo" name="emailTo" rows="2" cols="90" tabindex="99" readonly><?php $this->_($emailTo); ?></textarea>
                                 </div>
                             </div>
                             <div class="row g-2 align-items-start mb-2">
@@ -88,7 +88,7 @@
                                     <select id="emailTemplate" name="emailTemplate" tabindex="<?php echo($tabIndex++);?>" onchange="showTemplate('<?php echo($this->sessionCookie); ?>');" class="form-select form-select-sm">
                                         <option selected="selected" value="-1">----</option>
                                         <?php foreach($this->emailTemplatesRS as $data): ?>
-                                            <option value="<?php echo($data['emailTemplateID']); ?>"><?php echo($data['emailTemplateTitle']); ?></option>
+                                            <option value="<?php echo($data['emailTemplateID']); ?>"><?php $this->_($data['emailTemplateTitle']); ?></option>
                                         <?php endforeach; ?>
                                     </select>
 
@@ -96,7 +96,7 @@
                                     <select id="candidateName" tabindex="<?php echo($tabIndex++); ?>" onchange="replaceTemplateTags('<?php echo($this->sessionCookie); ?>')" class="form-select form-select-sm">
                                         <option selected="selected" value="-1">----</option>
                                         <?php foreach($this->recipients as $data): ?>
-                                            <option value="<?php echo($data['candidate_id']); ?>"><?php echo($data['last_name'].", ".$data['first_name']." (".$data['email1']).")"; ?></option>
+                                            <option value="<?php echo($data['candidate_id']); ?>"><?php $this->_($data['last_name'] . ', ' . $data['first_name'] . ' (' . $data['email1'] . ')'); ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>

@@ -127,7 +127,7 @@ class ActivityDataGrid extends DataGrid
                                      'filter'    => 'activity.notes'),
 
             'Entered By' =>         array(
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'enteredByFirstName\'], $rsData[\'enteredByLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'enteredByFirstName\'], $rsData[\'enteredByLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'enteredByFirstName\'] . " " .$rsData[\'enteredByLastName\'];',
                                      'sortableColumn'     => 'enteredBySort',
                                      'pagerWidth'    => 60,

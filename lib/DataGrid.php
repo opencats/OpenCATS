@@ -10,6 +10,7 @@
  */
 
 include_once(LEGACY_ROOT . '/lib/StringUtility.php');
+include_once(LEGACY_ROOT . '/lib/Template.php');
 include_once(LEGACY_ROOT . '/lib/Width.php');
 
 
@@ -144,7 +145,7 @@ class DataGrid
      *                           'LEFT JOIN user AS owner_user ON candidate.owner = owner_user.user_id'
      *      'sortableColumn'   - A column in the SQL result set which can be sorted.  If this is set
      *                           and pagerRender is not set, then this SQL column also contains the data
-     *                           that will be displayed in the cell.
+     *                           that will be escaped and displayed as text in the cell.
      *      'pagerRender'      - Evaluated code that returns the raw HTML to display this column.  If
      *                           property sortableColumn is set, this is unnecessary.  Example:
      *                           'return \'<a href="\'.htmlspecialchars($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';'
@@ -1607,7 +1608,7 @@ class DataGrid
 
                 if (!isset($data['data']['pagerRender']))
                 {
-                    $value = ($rsData[$data['data']['sortableColumn']]);
+                    $value = Template::escapeHtml($rsData[$data['data']['sortableColumn']]);
                 }
                 else
                 {
@@ -2243,7 +2244,7 @@ class DataGrid
 
                 if (!isset($data['data']['pagerRender']))
                 {
-                    echo $rsData[$data['data']['sortableColumn']];
+                    echo Template::escapeHtml($rsData[$data['data']['sortableColumn']]);
                 }
                 else
                 {

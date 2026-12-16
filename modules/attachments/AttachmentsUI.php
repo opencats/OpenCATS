@@ -122,8 +122,12 @@ class AttachmentsUI extends UserInterface
         }
 
         /* Set headers for sending the file. */
-        header('Content-Disposition: inline; filename="' . $fileName . '"');  //Disposition attachment was default, but forces download.
-        header('Content-Type: ' . $contentType);
+        $inlineTypes = array('application/pdf', 'image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/tiff');
+        $inline = in_array($contentType, $inlineTypes, true);
+        header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') .
+            '; filename="' . addcslashes($fileName, '"\\') . '"');
+        header('Content-Type: ' . ($inline ? $contentType : 'application/octet-stream'));
+        header('X-Content-Type-Options: nosniff');
         header('Content-Length: ' . filesize($filePath));
         header('Pragma: no-cache');
         header('Expires: 0');

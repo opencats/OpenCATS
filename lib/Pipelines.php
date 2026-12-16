@@ -529,9 +529,6 @@ class Pipelines
      */
     public function getJobOrderPipeline($jobOrderID, $orderBy = '')
     {
-        /* FIXME: CONCAT() stuff is a very ugly hack, but I don't think there
-         * is a way to return multiple values from a subquery.
-         */
         $sql = sprintf(
             "SELECT
                 IF(attachment_id, 1, 0) AS attachmentPresent,
@@ -555,19 +552,16 @@ class Pipelines
                 owner_user.last_name AS ownerLastName,
                 (
                     SELECT
-                        CONCAT(
-                            '<strong>',
+                        JSON_ARRAY(
                             DATE_FORMAT(activity.date_occurred, '%%m-%%d-%%y'),
-                            ' (',
                             entered_by_user.first_name,
-                            ' ',
                             entered_by_user.last_name,
-                            '):</strong> ',
                             IF(
                                 ISNULL(activity.notes) OR activity.notes = '',
                                 '(No Notes)',
                                 activity.notes
-                            )
+                            ),
+                            entered_by_user.user_name = 'cats@rootadmin'
                         )
                     FROM
                         activity

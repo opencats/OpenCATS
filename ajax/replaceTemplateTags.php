@@ -4,6 +4,7 @@
     include_once(LEGACY_ROOT . '/lib/EmailTemplates.php');
     include_once(LEGACY_ROOT . '/lib/DateUtility.php');
     include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
+    include_once(LEGACY_ROOT . '/lib/Template.php');
     
     $interface = new SecureAJAXInterface();
 
@@ -29,9 +30,9 @@
             '%CANDFULLNAME%'
         );
     $replacementStrings = array(
-            $candidateData['ownerFullName'],
-            $candidateData['firstName'],
-            $candidateData['candidateFullName'],
+            Template::escapeHtml($candidateData['ownerFullName']),
+            Template::escapeHtml($candidateData['firstName']),
+            Template::escapeHtml($candidateData['candidateFullName']),
         );
     $emailTemplateText = str_replace(
             $stringsToFind,
@@ -44,7 +45,7 @@
         "<data>\n" .
         "    <errorcode>0</errorcode>\n" .
         "    <errormessage></errormessage>\n" .
-        "    <text>" . htmlspecialchars($emailTemplateText) . "</text>\n" .
+        "    <text>" . htmlspecialchars($emailTemplateText, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</text>\n" .
         "</data>\n"
     );
 

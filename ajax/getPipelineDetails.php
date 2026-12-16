@@ -12,6 +12,7 @@
 include_once(__DIR__ . '/bootstrap.php');
 
 include_once(LEGACY_ROOT . '/lib/Pipelines.php');
+include_once(LEGACY_ROOT . '/lib/Template.php');
 
 
 $interface = new SecureAJAXInterface();
@@ -51,15 +52,15 @@ else
 
         echo '<tr>';
         echo '<td style="padding-right: 6px; width: 160px;">',
-             $activity['dateModified'],
+             Template::escapeHtml($activity['dateModified']),
              '</td>';
         echo '<td style="padding-right: 6px; width: 125px">(',
-             $activity['enteredByFirstName'],
+             Template::escapeHtml($activity['enteredByFirstName']),
              ' ',
-             $activity['enteredByLastName'],
+             Template::escapeHtml($activity['enteredByLastName']),
              ')</td>';
         echo '<td style="padding-right: 6px; width: 625px;">',
-             nl2br(htmlspecialchars($activity['notes'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING)),
+             nl2br(Template::escapeHtml($activity['notes'])),
              '<br /></td>';
         echo '</tr>';
     }

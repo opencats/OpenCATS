@@ -31,8 +31,8 @@
             <input type="hidden" id="restrictActionAnswerID" name="restrictActionAnswerID" value="" />
             <input type="hidden" id="saveChanges" name="saveChanges" value="no" />
             <input type="hidden" id="startOver" name="startOver" value="no" />
-            <input type="hidden" id="scrollX" name="scrollX" value="<?php echo isset($this->scrollX) ? $this->scrollX : 0; ?>" />
-            <input type="hidden" id="scrollY" name="scrollY" value="<?php echo isset($this->scrollY) ? $this->scrollY : 0; ?>" />
+            <input type="hidden" id="scrollX" name="scrollX" value="<?php echo (int) ($this->scrollX ?? 0); ?>" />
+            <input type="hidden" id="scrollY" name="scrollY" value="<?php echo (int) ($this->scrollY ?? 0); ?>" />
 
             <div class="card card-body p-2 mb-2">
                 <div class="row g-2 mb-2" id="fromTitleRow">
@@ -40,7 +40,7 @@
                         <label for="title" id="titleLabel" class="form-label small mb-0">Title (Internal):</label>
                     </div>
                     <div class="col-12 col-sm">
-                        <input type="text" tabindex="1" name="title" id="title" value="<?php echo isset($this->title) ? $this->title : ''; ?>" maxlength="200"  class="form-control form-control-sm" />
+                        <input type="text" tabindex="1" name="title" id="title" value="<?php echo Template::escapeAttr($this->title ?? ''); ?>" maxlength="200"  class="form-control form-control-sm" />
                     </div>
                     <div class="col-12 col-sm">
                         <div class="card card-body p-2 mb-2">
@@ -59,7 +59,7 @@
                         <label for="description" id="descriptionLabel" class="form-label small mb-0">Description (Public):</label>
                     </div>
                     <div class="col-12 col-sm">
-                        <input type="text" tabindex="2" name="description" id="description" value="<?php echo isset($this->description) ? $this->description : ''; ?>" maxlength="200"  class="form-control form-control-sm" />
+                        <input type="text" tabindex="2" name="description" id="description" value="<?php echo Template::escapeAttr($this->description ?? ''); ?>" maxlength="200"  class="form-control form-control-sm" />
                     </div>
                     <div class="col-12 col-sm">
                         &nbsp;
@@ -112,11 +112,11 @@
                                         <td class="questionColumnText py-1" style="padding-right: 10px;">
                                             <div id="question<?php echo $questionIndex; ?>TextContainer" class="questionText fw-semibold">
                                                 <div id="question<?php echo $questionIndex; ?>TextLabel">
-                                                    <span id="question<?php echo $questionIndex; ?>TextLabelValue"><?php echo $question['questionText']; ?></span>
+                                                    <span id="question<?php echo $questionIndex; ?>TextLabelValue"><?php $this->_($question['questionText']); ?></span>
                                                     <a href="javascript:void(0);" id="question<?php echo $questionIndex; ?>TextChange" onclick="promptChangeQuestionText(this);">(edit)</a>
                                                 </div>
                                                 <div id="question<?php echo $questionIndex; ?>TextInput" style="display: none;">
-                                                    <input type="text" id="question<?php echo $questionIndex; ?>TextValue" name="question<?php echo $questionIndex; ?>TextValue" value="<?php echo $question['questionText']; ?>" maxlength="255"  class="form-control form-control-sm" />
+                                                    <input type="text" id="question<?php echo $questionIndex; ?>TextValue" name="question<?php echo $questionIndex; ?>TextValue" value="<?php echo Template::escapeAttr($question['questionText']); ?>" maxlength="255"  class="form-control form-control-sm" />
                                                     <input type="button" id="question<?php echo $questionIndex; ?>SaveTextValue" value="Save" onclick="saveChangeQuestionText(this, true);"  class="btn btn-sm btn-outline-secondary" />
                                                 </div>
                                             </div>
@@ -170,11 +170,11 @@
                                                         <td class="questionColumnText py-1">
                                                             <div id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextContainer" class="questionText fw-semibold">
                                                                 <div id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextLabel">
-                                                                    <span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextLabelValue"><?php echo $answer['answerText']; ?></span>
+                                                                    <span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextLabelValue"><?php $this->_($answer['answerText']); ?></span>
                                                                     <a href="javascript:void(0);" id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextChange" onclick="promptChangeQuestionText(this);">(edit)</a>
                                                                 </div>
                                                                 <div id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextInput" style="display: none;">
-                                                                    <input type="text" id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextValue" name="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextValue" value="<?php echo $answer['answerText']; ?>" maxlength="255"  class="form-control form-control-sm" />
+                                                                    <input type="text" id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextValue" name="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>TextValue" value="<?php echo Template::escapeAttr($answer['answerText']); ?>" maxlength="255"  class="form-control form-control-sm" />
                                                                     <input type="button" id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>SaveTextValue" value="Save" onclick="saveChangeQuestionText(this, true);"  class="btn btn-sm btn-outline-secondary" />
                                                                 </div>
                                                             </div>
@@ -191,14 +191,14 @@
                                                                 <?php if (($actionSource = $answer['actionSource']) != ''): ?>
                                                                     <?php $actionTaken = true; ?>
                                                                     <tr>
-                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionSource">Add to <b>source</b>, &quot;<?php echo $actionSource; ?>&quot;.</span></td>
+                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionSource">Add to <b>source</b>, &quot;<?php $this->_($actionSource); ?>&quot;.</span></td>
                                                                         <td class="questionColumnText py-1"><a id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionSourceDelete" href="javascript:void(0);" onclick="toggleDeleteAction(this);">(delete)</a></td>
                                                                     </tr>
                                                                 <?php endif; ?>
                                                                 <?php if (($actionNotes = $answer['actionNotes']) != ''): ?>
                                                                     <?php $actionTaken = true; ?>
                                                                     <tr>
-                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionNotes">Add to <b>notes</b>, &quot;<?php echo $actionNotes; ?>&quot;.</span></td>
+                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionNotes">Add to <b>notes</b>, &quot;<?php $this->_($actionNotes); ?>&quot;.</span></td>
                                                                         <td class="questionColumnText py-1"><a id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionNotesDelete" href="javascript:void(0);" onclick="toggleDeleteAction(this);">(delete)</a></td>
                                                                     </tr>
                                                                 <?php endif; ?>
@@ -226,7 +226,7 @@
                                                                 <?php if (($actionKeySkills = $answer['actionKeySkills']) != ''): ?>
                                                                     <?php $actionTaken = true; ?>
                                                                     <tr>
-                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionKeySkills">Add to <b>key skills</b>, &quot;<?php echo $actionKeySkills; ?>&quot;.</span></td>
+                                                                        <td class="questionColumnText py-1"><span id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionKeySkills">Add to <b>key skills</b>, &quot;<?php $this->_($actionKeySkills); ?>&quot;.</span></td>
                                                                         <td class="questionColumnText py-1"><a id="question<?php echo $questionIndex; ?>Answer<?php echo $answerIndex; ?>ActionKeySkillsDelete" href="javascript:void(0);" onclick="toggleDeleteAction(this);">(delete)</a></td>
                                                                     </tr>
                                                                 <?php endif; ?>

@@ -120,9 +120,9 @@
                         <div class="col-sm-8 col-lg-4">
                             <select tabindex="7" id="type" name="type" class="form-select form-select-sm">
                             <?php foreach($this->jobTypes as $jobTypeShort => $jobTypeLong): ?>
-                            <option value="<?php echo $jobTypeShort ?>"
+                            <option value="<?php echo Template::escapeAttr($jobTypeShort); ?>"
                             <?php if(isset($this->jobOrderSourceRS['type']) && $this->jobOrderSourceRS['type'] == $jobTypeShort) echo('selected'); ?>>
-                            <?php echo $jobTypeShort." (".$jobTypeLong.")";?>
+                            <?php $this->_($jobTypeShort . " (" . $jobTypeLong . ")"); ?>
                             </option>
                             <?php endforeach; ?>
                             <?php if(count($this->jobTypes) < 1): ?>

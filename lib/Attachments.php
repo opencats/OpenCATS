@@ -1104,6 +1104,7 @@ class AttachmentCreator
             if (!empty($duplicates))
             {
                 $this->_duplicatesOccurred = true;
+                $this->_attachmentID = $duplicates[0]['attachmentID'];
 
                 if (file_exists($tempFilename))
                 {
@@ -1191,6 +1192,7 @@ class AttachmentCreator
             if (!empty($duplicates))
             {
                 $this->_duplicatesOccurred = true;
+                $this->_attachmentID = $duplicates[0]['attachmentID'];
                 $attachments->delete($attachmentID, false);
                 @unlink($newFileFullPath);
                 @unlink($uniqueDirectory);

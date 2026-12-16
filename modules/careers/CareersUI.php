@@ -1763,13 +1763,11 @@ class CareersUI extends UserInterface
             // FIXME: Show parse errors!
 
             $fileUploaded = true;
-            $resumePath = $attachmentCreator->getNewFilePath();
+            $resumeAttachment = (new Attachments())->get($attachmentCreator->getAttachmentID());
         }
         /* Upload resume (with questionnaire) */
         else if (isset($_POST['file']) && !empty($_POST['file']))
         {
-            $resumePath = '';
-
             $newFilePath = FileUtility::getUploadFilePath('careerportaladd', $_POST['file']);
 
             if ($newFilePath !== false)
@@ -1793,7 +1791,7 @@ class CareersUI extends UserInterface
                 // FIXME: Show parse errors!
 
                 $fileUploaded = true;
-                $resumePath = $attachmentCreator->getNewFilePath();
+                $resumeAttachment = (new Attachments())->get($attachmentCreator->getAttachmentID());
             }
         }
 
@@ -1835,16 +1833,17 @@ class CareersUI extends UserInterface
 
         if ($fileUploaded)
         {
+            $resumeURL = $resumeAttachment['retrievalURL'];
             if (!$duplicatesOccurred)
             {
-                $activityNote .= ' <span style="font-weight: bold;">and'
-                    . ' attached a new resume (<a href="' . $resumePath
-                    . '">Download</a>)</span>';
+                $activityNote .= ' <strong>and'
+                    . ' attached a new resume (<a href="' . $resumeURL
+                    . '">Download</a>)</strong>';
             }
             else
             {
                 $activityNote .= ' and attached an existing resume (<a href="'
-                    . $resumePath . '">Download</a>)';
+                    . $resumeURL . '">Download</a>)';
             }
         }
 

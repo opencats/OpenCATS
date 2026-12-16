@@ -132,8 +132,7 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
             return;
         }
 
-        /* Initialize output to something safe. */
-        var output = "";
+        var results = document.createDocumentFragment();
 
         var resultTags = http.responseXML.getElementsByTagName("result");
         if (resultTags.length == 0)
@@ -147,7 +146,6 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
         /* Get elements. */
         var textInput      = document.getElementById(textInputID);
         var resultsElement = document.getElementById(resultsElementID);
-        var IDElement      = document.getElementById(IDElementID);
 
         /* Set datanodes. This stays persistent as long as the restlts box is on
          * the screen.
@@ -164,18 +162,18 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
                 continue;
             }
 
-            var nameNodeValue = urlDecode(nameNode.firstChild.nodeValue);
-
-            output += "<div id=\"suggest" + i + "\" onclick=\""
-                    + "document.getElementById(textInputID).value=\'"
-                    + trim(nameNodeValue.replace(/'/g,"\\'")) + "\'; "
-                    + "document.getElementById(resultsElementID).style.display = \'none\'; "
-                    + "document.getElementById(IDElementID).value="
-                    + IDNode.firstChild.nodeValue + ";"
-                    + "dataValidInput = true;\""
-                    + "onmouseover=\"this.className += highlightClass\" "
-                    + "onmouseout=\"this.className = this.className.replace(highlightClass, \'\')\">"
-                    + nameNodeValue + "</div>";
+            var item = document.createElement("div");
+            item.id = "suggest" + i;
+            item.textContent = urlDecode(nameNode.firstChild.nodeValue);
+            item.dataset.resultId = IDNode.firstChild.nodeValue;
+            item.setAttribute("onclick",
+                "document.getElementById(textInputID).value = trim(this.textContent); " +
+                "document.getElementById(resultsElementID).style.display = 'none'; " +
+                "document.getElementById(IDElementID).value = this.dataset.resultId; " +
+                "dataValidInput = true;");
+            item.setAttribute("onmouseover", "this.className += highlightClass");
+            item.setAttribute("onmouseout", "this.className = this.className.replace(highlightClass, '')");
+            results.appendChild(item);
         }
 
         var totalElements = http.responseXML.getElementsByTagName(
@@ -190,12 +188,13 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
         if (totalElements > maxResults && maxResults < maxTotalResults)
         {
             /* Append an item that retreives more elements when selected. */
-            output += "<div id=\"suggestmore\" onclick=\""
-                    + "suggestListPopulate(" + focusID + ", \'"
-                    + sessionCookie + "\', lastLookup, maxTotalResults, -1);\""
-                    + "onmouseover=\"this.className += highlightClass\""
-                    + " onmouseout=\"this.className = this.className.replace(highlightClass, \'\')\">"
-                    + "(More Results)</div>";
+            var more = document.createElement("div");
+            more.id = "suggestmore";
+            more.textContent = "(More Results)";
+            more.setAttribute("onclick", "suggestListPopulate(focusID, sessionCookie, lastLookup, maxTotalResults, -1);");
+            more.setAttribute("onmouseover", "this.className += highlightClass");
+            more.setAttribute("onmouseout", "this.className = this.className.replace(highlightClass, '')");
+            results.appendChild(more);
             moreResults = true;
         }
         else
@@ -203,8 +202,7 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
             moreResults = false;
         }
 
-        /* Set innerHTML of the results element to the HTML string, output. */
-        resultsElement.innerHTML = output;
+        resultsElement.replaceChildren(results);
 
         selectedIndex = defaultSuggestedIndex;
         if (selectedIndex != -1)
@@ -222,7 +220,7 @@ function suggestListPopulate(focusID, sessionCookie, lookupText, maxResults, def
             ).item(0).firstChild.nodeValue;
 
             /* Put the selected item name in the input box. */
-            textInput.value = trim(selectedDataNodeNameValue);
+            textInput.value = trim(urlDecode(selectedDataNodeNameValue));
         }
     }
 

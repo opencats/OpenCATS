@@ -339,17 +339,9 @@ class CATSUtility
                     if ($child->hasAttribute('href'))
                     {
                         $href = trim($child->getAttribute('href'));
-                        $isUnsafe = false;
-                        if (preg_match('/^\s*javascript:/i', $href))
-                        {
-                            $isUnsafe = true;
-                        }
-                        else if (preg_match('/^\s*[a-z][a-z0-9+\-.]*:/i', $href) &&
-                            !preg_match('/^\s*(https?|mailto|tel):/i', $href))
-                        {
-                            $isUnsafe = true;
-                        }
-                        if ($isUnsafe)
+                        $normalizedHref = preg_replace('/[\x00-\x20\x7f]+/', '', $href);
+                        if (preg_match('/^[a-z][a-z0-9+\-.]*:/i', $normalizedHref) &&
+                            !preg_match('/^(https?|mailto|tel):/i', $normalizedHref))
                         {
                             $child->removeAttribute('href');
                         }

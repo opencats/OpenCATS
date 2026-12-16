@@ -125,7 +125,7 @@ function saveChangeQuestionText(e, tf)
 
     if (tf)
     {
-        labelValue.innerHTML = inputValue.value;
+        labelValue.textContent = inputValue.value;
     }
 
     label.style.display = "inline";

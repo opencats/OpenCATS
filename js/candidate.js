@@ -48,7 +48,7 @@ function checkEmailAlreadyInSystem(email, sessionCookie)
             candidateIsAlreadyInSystemID = idNode.firstChild.nodeValue;
             candidateIsAlreadyInSystemName = http.responseXML.getElementsByTagName("name").item(0).firstChild.nodeValue;
             
-            document.getElementById("candidateAlreadyInSystemName").innerHTML = candidateIsAlreadyInSystemName;
+            document.getElementById("candidateAlreadyInSystemName").textContent = candidateIsAlreadyInSystemName;
             document.getElementById("candidateAlreadyInSystemTable").style.display = "";
         }
         else
@@ -118,7 +118,7 @@ function checkPhoneAlreadyInSystem(phone, sessionCookie)
             candidateIsAlreadyInSystemID = idNode.firstChild.nodeValue;
             candidateIsAlreadyInSystemName = http.responseXML.getElementsByTagName("name").item(0).firstChild.nodeValue;
             
-            document.getElementById("candidateAlreadyInSystemName").innerHTML = candidateIsAlreadyInSystemName;
+            document.getElementById("candidateAlreadyInSystemName").textContent = candidateIsAlreadyInSystemName;
             document.getElementById("candidateAlreadyInSystemTable").style.display = "";
         }
         else

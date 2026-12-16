@@ -12,6 +12,7 @@
 include_once(__DIR__ . '/bootstrap.php');
 
 include_once(LEGACY_ROOT . '/lib/Pipelines.php');
+include_once(LEGACY_ROOT . '/lib/Template.php');
 include_once(LEGACY_ROOT . '/lib/TemplateUtility.php');
 include_once(LEGACY_ROOT . '/lib/StringUtility.php');
 include_once(LEGACY_ROOT . '/lib/CATSUtility.php');
@@ -20,23 +21,35 @@ include_once(LEGACY_ROOT . '/lib/JobOrders.php');
 
 $interface = new SecureAJAXInterface();
 
-if (!isset($_REQUEST['joborderID']) ||
-    !isset($_REQUEST['page']) ||
-    !isset($_REQUEST['entriesPerPage']) ||
-    !isset($_REQUEST['sortBy']) ||
-    !isset($_REQUEST['sortDirection']))
+$sortFields = array(
+    '', 'undefined', 'ratingValue', 'firstName', 'lastName', 'state',
+    'dateCreatedInt', 'addedByAbbrName', 'status', 'lastActivity'
+);
+if (!is_string($_REQUEST['joborderID'] ?? null) ||
+    !is_string($_REQUEST['page'] ?? null) ||
+    !is_string($_REQUEST['entriesPerPage'] ?? null) ||
+    !$interface->isRequiredIDValid('joborderID', false) ||
+    !$interface->isRequiredIDValid('page') ||
+    !$interface->isRequiredIDValid('entriesPerPage', false) ||
+    !in_array($_REQUEST['sortBy'] ?? null, $sortFields, true) ||
+    !in_array($_REQUEST['sortDirection'] ?? null, array('', 'undefined', 'asc', 'desc'), true))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid input.');
     die();
 }
 
-$jobOrderID     = trim(htmlspecialchars($_REQUEST['joborderID']));
-$page           = trim(htmlspecialchars($_REQUEST['page']));
-$entriesPerPage = trim(htmlspecialchars($_REQUEST['entriesPerPage']));
-$sortBy         = trim(htmlspecialchars($_REQUEST['sortBy']));
-$sortDirection  = trim(htmlspecialchars($_REQUEST['sortDirection']));
-$indexFile      = trim(htmlspecialchars($_REQUEST['indexFile']));
-$isPopup        = $_REQUEST['isPopup'] == 1 ? true : false;
+$jobOrderID = (int) $_REQUEST['joborderID'];
+$page = (int) $_REQUEST['page'];
+$entriesPerPage = max(1, min((int) $_REQUEST['entriesPerPage'], 99999));
+$sortBy = $_REQUEST['sortBy'];
+$sortDirection = $_REQUEST['sortDirection'];
+$indexFile = $_REQUEST['indexFile'] ?? '';
+if (!is_string($indexFile) || !preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z/', $indexFile))
+{
+    $indexFile = 'index.php';
+}
+$isPopup = ($_REQUEST['isPopup'] ?? '') === '1';
+$sessionCookie = $_SESSION['CATS']->getCookie();
 
 if ($_SESSION['CATS']->getAccessLevel('joborders.show') < ACCESS_LEVEL_READ ||
     $_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
@@ -105,7 +118,7 @@ foreach ($pipelinesRS as $rowIndex => $row)
     $pipelinesRS[$rowIndex]['ratingLine'] = TemplateUtility::getRatingObject(
         $pipelinesRS[$rowIndex]['ratingValue'],
         $pipelinesRS[$rowIndex]['candidateJobOrderID'],
-        $_SESSION['CATS']->getCookie()
+        $sessionCookie
     );
 }
 
@@ -115,7 +128,9 @@ if ($sortBy !== '' && $sortBy !== 'undefined')
     $sorting = array();
     foreach ($pipelinesRS as $p)
     {
-        $sorting[] = $p[$sortBy];
+        $sorting[] = $sortBy === 'lastActivity'
+            ? implode(' ', array_slice(json_decode($p['lastActivity'] ?? '[]', true) ?? array(), 0, 4))
+            : $p[$sortBy];
     }
     if ($sortBy == 'ratingValue')
     {
@@ -127,20 +142,15 @@ if ($sortBy !== '' && $sortBy !== 'undefined')
     }
 }
 
+$page = min($page, intdiv(max(0, count($pipelinesRS) - 1), $entriesPerPage));
 $minEntry = $entriesPerPage * $page;
-$maxEntry = $minEntry + $entriesPerPage;
+$maxEntry = min($minEntry + $entriesPerPage, count($pipelinesRS));
 
-if ($maxEntry > count($pipelinesRS))
-{
-    $maxEntry = count($pipelinesRS);
-}
-
-
-function printSortLink($field, $delimiter = "'", $changeDirection = true)
+function printSortLink($field, $changeDirection = true)
 {
     global $sortBy, $sortDirection;
 
-    echo $delimiter, $field, $delimiter, ', ';
+    echo Template::escapeJsAttr($field), ', ';
 
     if ($changeDirection)
     {
@@ -148,27 +158,27 @@ function printSortLink($field, $delimiter = "'", $changeDirection = true)
         {
             if ($sortDirection == 'desc' || $sortDirection == '')
             {
-                echo $delimiter, 'asc', $delimiter;
+                echo Template::escapeJsAttr('asc');
             }
             else
             {
-                echo $delimiter, 'desc', $delimiter;
+                echo Template::escapeJsAttr('desc');
             }
         }
         else
         {
-            echo $delimiter, 'asc', $delimiter;
+            echo Template::escapeJsAttr('asc');
         }
     }
     else
     {
         if ($sortDirection == 'desc' || $sortDirection == '')
         {
-            echo $delimiter, 'desc', $delimiter;
+            echo Template::escapeJsAttr('desc');
         }
         else
         {
-            echo $delimiter, 'asc', $delimiter;
+            echo Template::escapeJsAttr('asc');
         }
     }
 }
@@ -179,21 +189,21 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
 
 <?php echo(TemplateUtility::getRatingsArrayJS()); ?>
 
-<script type="text/javascript">
-    PipelineJobOrder_setLimitDefaultVars('<?php echo($sortBy); ?>', '<?php echo($sortDirection); ?>');
-    var s = '';
-    s += 'Showing entries <?php echo($minEntry + 1); ?> through <?php echo($maxEntry); ?> of <?php echo(count($pipelinesRS)) ?>: ';
+<span id="ajaxPipelineNavigationContent" hidden>
+    Showing entries <?php echo($minEntry + 1); ?> through <?php echo($maxEntry); ?> of <?php echo(count($pipelinesRS)); ?>:
     <?php if ($minEntry != 0): ?>
-        s += '&nbsp;&nbsp;<a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page - 1); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink($sortBy, "\'", false); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, \'ajaxPipelineTable\', \'<?php echo($_SESSION['CATS']->getCookie()); ?>\', \'ajaxPipelineTableIndicator\', \'<?php echo($indexFile); ?>\');">&lt; Previous Page</a>';
+        &nbsp;&nbsp;<a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page - 1); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink($sortBy, false); ?>, <?php echo (int) $isPopup; ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">&lt; Previous Page</a>
     <?php endif; ?>
     <?php if ($maxEntry < count($pipelinesRS)): ?>
-        s += '&nbsp;&nbsp;<a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page + 1); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink($sortBy, "\'", false); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, \'ajaxPipelineTable\', \'<?php echo($_SESSION['CATS']->getCookie()); ?>\', \'ajaxPipelineTableIndicator\', \'<?php echo($indexFile); ?>\');">Next Page &gt;</a>';
+        &nbsp;&nbsp;<a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page + 1); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink($sortBy, false); ?>, <?php echo (int) $isPopup; ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">Next Page &gt;</a>
     <?php endif; ?>
-	<?php if (count($pipelinesRS) <= 15): ?>
-        document.getElementById('ajaxPipelineControl').style.display='none';
-	<?php endif; ?>
-
-    document.getElementById('ajaxPipelineNavigation').innerHTML = s;
+</span>
+<script type="text/javascript">
+    PipelineJobOrder_setLimitDefaultVars(<?php echo Template::escapeJs($sortBy); ?>, <?php echo Template::escapeJs($sortDirection); ?>);
+    document.getElementById('ajaxPipelineControl').style.display = <?php echo count($pipelinesRS) <= 15 ? "'none'" : "''"; ?>;
+    document.getElementById('ajaxPipelineNavigation').replaceChildren(
+        ...document.getElementById('ajaxPipelineNavigationContent').childNodes
+    );
 </script>
     <table class="notsortable" id="pipelineTable" width="100%">
     <tr>
@@ -201,42 +211,42 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
         <th></th>
         <th align="left" width="32" nowrap="nowrap"></th>
         <th align="left" width="62" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('ratingValue'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('ratingValue'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Match
             </a>
         </th>
         <th align="left" width="80" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('firstName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('firstName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 First Name
             </a>
         </th>
         <th align="left" width="100" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('lastName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('lastName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Last Name
             </a>
         </th>
         <th align="left" width="40" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('state'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('state'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Loc
             </a>
         </th>
         <th align="left" width="60" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('dateCreatedInt'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('dateCreatedInt'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Added
             </a>
         </th>
         <th align="left" width="70" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('addedByAbbrName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('addedByAbbrName'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Entered By
             </a>
         </th>
         <th align="left" width="65" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('status'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('status'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Status
             </a>
         </th>
         <th align="left" nowrap="nowrap">
-            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('lastActivity'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', '<?php echo($_SESSION['CATS']->getCookie()); ?>', 'ajaxPipelineTableIndicator', '<?php echo($indexFile); ?>');">
+            <a href="javascript:void(0);" onclick="PipelineJobOrder_populate(<?php echo($jobOrderID); ?>, <?php echo($page); ?>, <?php echo($entriesPerPage); ?>, <?php printSortLink('lastActivity'); ?>, <?php if ($isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJsAttr($sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJsAttr($indexFile); ?>);">
                 Last Activity
             </a>
         </th>
@@ -253,7 +263,7 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
         	</td>
             <td valign="top">
                 <span id="pipelineEntryOpen<?php echo($rowNumber); ?>">
-                    <a href="javascript:void(0);" onclick="document.getElementById('pipelineDetails<?php echo($rowNumber); ?>').style.display = ''; document.getElementById('pipelineEntryClose<?php echo($rowNumber); ?>').style.display = ''; document.getElementById('pipelineEntryOpen<?php echo($rowNumber); ?>').style.display = 'none'; PipelineDetails_populate(<?php echo($pipelinesData['candidateJobOrderID']); ?>, 'pipelineEntryInner<?php echo($rowNumber); ?>', '<?php echo($_SESSION['CATS']->getCookie()); ?>');">
+                    <a href="javascript:void(0);" onclick="document.getElementById('pipelineDetails<?php echo($rowNumber); ?>').style.display = ''; document.getElementById('pipelineEntryClose<?php echo($rowNumber); ?>').style.display = ''; document.getElementById('pipelineEntryOpen<?php echo($rowNumber); ?>').style.display = 'none'; PipelineDetails_populate(<?php echo($pipelinesData['candidateJobOrderID']); ?>, 'pipelineEntryInner<?php echo($rowNumber); ?>', <?php echo Template::escapeJsAttr($sessionCookie); ?>);">
                         <img src="images/arrow_next.png" alt="" border="0" title="Show History" />
                     </a>
                 </span>
@@ -270,12 +280,12 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
                 <?php echo($pipelinesData['ratingLine']); ?>
             </td>
             <td valign="top">
-                <a href="<?php echo($indexFile); ?>?m=candidates&amp;a=show&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>" class="<?php echo($pipelinesData['highlightStyle']); ?>">
+                <a href="<?php echo Template::escapeAttr($indexFile); ?>?m=candidates&amp;a=show&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>" class="<?php echo($pipelinesData['highlightStyle']); ?>">
                     <?php echo(htmlspecialchars($pipelinesData['firstName'])); ?>
                 </a>
             </td>
             <td valign="top">
-                <a href="<?php echo($indexFile); ?>?m=candidates&amp;a=show&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>" class="<?php echo($pipelinesData['highlightStyle']); ?>">
+                <a href="<?php echo Template::escapeAttr($indexFile); ?>?m=candidates&amp;a=show&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>" class="<?php echo($pipelinesData['highlightStyle']); ?>">
                     <?php echo(htmlspecialchars($pipelinesData['lastName'])); ?>
                 </a>
             </td>
@@ -283,12 +293,25 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
             <td valign="top" nowrap="nowrap"><?php echo(htmlspecialchars($pipelinesData['dateCreated'])); ?></td>
             <td valign="top" nowrap="nowrap"><?php echo(htmlspecialchars($pipelinesData['addedByAbbrName'])); ?></td>
             <td valign="top" nowrap="nowrap"><?php echo(htmlspecialchars($pipelinesData['status'])); ?></td>
-            <td valign="top"><?php echo($pipelinesData['lastActivity']); ?></td>
+            <td valign="top">
+                <?php if ($lastActivity = json_decode($pipelinesData['lastActivity'] ?? 'null', true)): ?>
+                    <?php list($activityDate, $activityFirstName, $activityLastName, $activityNotes, $isAutomatedActivity) = $lastActivity; ?>
+                    <strong><?php echo Template::escapeHtml($activityDate . ' (' . $activityFirstName . ' ' . $activityLastName . '):'); ?></strong>
+                    <?php if ($isAutomatedActivity &&
+                        preg_match('/^User (?:re-applied|applied) through candidate portal\b/', $activityNotes)): ?>
+                        <?php echo CATSUtility::sanitizeHtmlAllowlist(nl2br($activityNotes)); ?>
+                    <?php else: ?>
+                        <?php echo nl2br(TemplateUtility::highlightStatusChangeActivityNote($activityNotes)); ?>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <?php echo nl2br(Template::escapeHtml($pipelinesData['lastActivity'])); ?>
+                <?php endif; ?>
+            </td>
 <?php if (!$isPopup): ?>
             <td align="center" nowrap="nowrap">
                 <?php if ($_SESSION['CATS']->getAccessLevel('pipelines.screening') >= ACCESS_LEVEL_EDIT && !$_SESSION['CATS']->hasUserCategory('sourcer')): ?>
                     <?php if ($pipelinesData['ratingValue'] < 0): ?>
-                        <a href="#" id="screenLink<?php echo($pipelinesData['candidateJobOrderID']); ?>" onclick="moImageValue<?php echo($pipelinesData['candidateJobOrderID']); ?> = 0; setRating(<?php echo($pipelinesData['candidateJobOrderID']); ?>, 0, 'moImage<?php echo($pipelinesData['candidateJobOrderID']); ?>', '<?php echo($_SESSION['CATS']->getCookie()); ?> '); return false;" >
+                        <a href="#" id="screenLink<?php echo($pipelinesData['candidateJobOrderID']); ?>" onclick="moImageValue<?php echo($pipelinesData['candidateJobOrderID']); ?> = 0; setRating(<?php echo($pipelinesData['candidateJobOrderID']); ?>, 0, 'moImage<?php echo($pipelinesData['candidateJobOrderID']); ?>', <?php echo Template::escapeJsAttr($sessionCookie . ' '); ?>); return false;" >
                             <img id="screenImage<?php echo($pipelinesData['candidateJobOrderID']); ?>" src="images/actions/screen.gif" width="16" height="16" class="absmiddle" alt="" border="0" title="Mark as Screened"/>
                         </a>
                     <?php else: ?>
@@ -297,17 +320,17 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
                 <?php endif; ?>
                 <?php if (!isset($frozen)): ?>
                     <?php if ($_SESSION['CATS']->getAccessLevel('pipelines.addActivity') >= ACCESS_LEVEL_EDIT): ?>
-                        <a href="#" onclick="showPopWin('<?php echo($indexFile); ?>?m=joborders&amp;a=addActivity&amp;jobOrderID=<?php echo($jobOrderID); ?>&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>', 600, 480, null); return false;">
+                        <a href="#" onclick="showPopWin(<?php echo Template::escapeJsAttr($indexFile . '?m=joborders&a=addActivity&jobOrderID=' . $jobOrderID . '&candidateID=' . $pipelinesData['candidateID']); ?>, 600, 480, null); return false;">
                             <img src="images/new_activity_inline.gif" width="16" height="16" class="absmiddle" alt="" style="border: none;" title="Log an Activity" />
                         </a>
                     <?php endif; ?>
                     <?php if ($_SESSION['CATS']->getAccessLevel('pipelines.changeStatus') >= ACCESS_LEVEL_EDIT): ?>
-                        <a href="#" onclick="showPopWin('<?php echo($indexFile); ?>?m=joborders&amp;a=changeStatus&amp;jobOrderID=<?php echo($jobOrderID); ?>&amp;candidateID=<?php echo($pipelinesData['candidateID']); ?>', 600, 430, null); return false;">
+                        <a href="#" onclick="showPopWin(<?php echo Template::escapeJsAttr($indexFile . '?m=joborders&a=changeStatus&jobOrderID=' . $jobOrderID . '&candidateID=' . $pipelinesData['candidateID']); ?>, 600, 430, null); return false;">
                             <img src="images/actions/edit.gif" width="16" height="16" class="absmiddle" alt="" style="border: none;"  title="Change Status" />
                         </a>
                     <?php endif; ?>
                     <?php if ($_SESSION['CATS']->getAccessLevel('pipelines.removeFromPipeline') >= ACCESS_LEVEL_DELETE): ?>
-                        <form method="post" action="<?php echo($indexFile); ?>?m=joborders&amp;a=removeFromPipeline" style="display:inline;" onsubmit="return confirm('Remove <?php echo(str_replace('\'', '\\\'', htmlspecialchars($pipelinesData['firstName']))); ?> <?php echo(str_replace('\'', '\\\'', htmlspecialchars($pipelinesData['lastName']))); ?> from the pipeline?')">
+                        <form method="post" action="<?php echo Template::escapeAttr($indexFile); ?>?m=joborders&amp;a=removeFromPipeline" style="display:inline;" onsubmit="return confirm(<?php echo Template::escapeJsAttr('Remove ' . $pipelinesData['firstName'] . ' ' . $pipelinesData['lastName'] . ' from the pipeline?'); ?>)">
                             <input type="hidden" name="postback" value="postback" />
                             <input type="hidden" name="jobOrderID" value="<?php echo($jobOrderID); ?>" />
                             <input type="hidden" name="candidateID" value="<?php echo($pipelinesData['candidateID']); ?>" />

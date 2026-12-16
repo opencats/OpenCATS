@@ -2013,29 +2013,24 @@ class CandidatesDataGrid extends DataGrid
                                      'filter'         => 'candidate.notes'),
 
             'Web Site' =>      array('select'  => 'candidate.web_site AS webSite',
-                                     'pagerRender'     => 'return \'<a href="\'.htmlspecialchars($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
+                                     'pagerRender'     => 'return \'<a href="\'.Template::escapeUrl($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
                                      'sortableColumn'    => 'webSite',
                                      'pagerWidth'   => 80,
                                      'filter'         => 'candidate.web_site'),
 
             'Key Skills' =>    array('select'  => 'candidate.key_skills AS keySkills',
-                                     'pagerRender' => 'return mb_substr(trim($rsData[\'keySkills\']), 0, 30) . (strlen(trim($rsData[\'keySkills\'])) > 30 ? \'...\' : \'\');',
+                                     'pagerRender' => '$skills = trim((string) $rsData[\'keySkills\']); return Template::escapeHtml(mb_substr($skills, 0, 30) . (strlen($skills) > 30 ? \'...\' : \'\'));',
                                      'sortableColumn'    => 'keySkills',
                                      'pagerWidth'   => 210,
                                      'filter'         => 'candidate.key_skills'),
 
             'Recent Status' => array('select'  => '(
                                                     SELECT
-                                                        CONCAT(
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\',
+                                                        JSON_ARRAY(
                                                             joborder.joborder_id,
-                                                            \'" title="\',
                                                             joborder.title,
-                                                            \' (\',
                                                             company.name,
-                                                            \')">\',
-                                                            candidate_joborder_status.short_description,
-                                                            \'</a>\'
+                                                            candidate_joborder_status.short_description
                                                         )
                                                     FROM
                                                         candidate_joborder
@@ -2053,28 +2048,30 @@ class CandidatesDataGrid extends DataGrid
                                                 ) AS lastStatus
                                                 ',
                                      'sort'    => 'lastStatus',
-                                     'pagerRender'     => 'return $rsData[\'lastStatus\'];',
-                                     'exportRender'     => 'return $rsData[\'lastStatus\'];',
+                                     'pagerRender'     => '
+                                         $recentStatus = json_decode($rsData[\'lastStatus\'] ?? \'null\', true);
+                                         if ($recentStatus === null || in_array(null, $recentStatus, true)) return \'\';
+                                         list($jobOrderID, $title, $company, $status) = $recentStatus;
+                                         return \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\'
+                                             . (int) $jobOrderID . \'" title="\' . Template::escapeAttr($title . \' (\' . $company . \')\')
+                                             . \'">\' . Template::escapeHtml($status) . \'</a>\';',
                                      'pagerWidth'   => 140,
                                      'exportable' => false,
-                                     'filterHaving'  => 'lastStatus',
+                                     'filterHaving'  => 'CONCAT(
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[1]\')), \' (\',
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[2]\')), \') \',
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[3]\'))
+                                     )',
                                      'filterTypes'   => '=~'),
 
             'Recent Status (Extended)' => array('select'  => '(
                                                     SELECT
-                                                        CONCAT(
+                                                        JSON_ARRAY(
                                                             candidate_joborder_status.short_description,
-                                                            \'<br />\',
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=companies&amp;a=show&amp;companyID=\',
-                                                            company.company_id,
-                                                            \'">\',
                                                             company.name,
-                                                            \'</a> - \',
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\',
-                                                            joborder.joborder_id,
-                                                            \'">\',
                                                             joborder.title,
-                                                            \'</a>\'
+                                                            company.company_id,
+                                                            joborder.joborder_id
                                                         )
                                                     FROM
                                                         candidate_joborder
@@ -2092,7 +2089,15 @@ class CandidatesDataGrid extends DataGrid
                                                 ) AS lastStatusLong
                                                 ',
                                      'sortableColumn'    => 'lastStatusLong',
-                                     'pagerRender'     => 'return $rsData[\'lastStatusLong\'];',
+                                     'pagerRender'     => '
+                                         $recentStatus = json_decode($rsData[\'lastStatusLong\'] ?? \'null\', true);
+                                         if ($recentStatus === null || in_array(null, $recentStatus, true)) return \'\';
+                                         list($status, $company, $title, $companyID, $jobOrderID) = $recentStatus;
+                                         return Template::escapeHtml($status)
+                                             . \'<br /><a href="'.CATSUtility::getIndexName().'?m=companies&amp;a=show&amp;companyID=\'
+                                             . (int) $companyID . \'">\' . Template::escapeHtml($company)
+                                             . \'</a> - <a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\'
+                                             . (int) $jobOrderID . \'">\' . Template::escapeHtml($title) . \'</a>\';',
                                      'pagerWidth'   => 310,
                                      'exportable' => false,
                                      'filterable' => false),
@@ -2136,7 +2141,7 @@ class CandidatesDataGrid extends DataGrid
                                                    'owner_user.last_name AS ownerLastName,' .
                                                    'CONCAT(owner_user.last_name, owner_user.first_name) AS ownerSort',
                                      'join'     => 'LEFT JOIN user AS owner_user ON candidate.owner = owner_user.user_id',
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'ownerFirstName\'] . " " .$rsData[\'ownerLastName\'];',
                                      'sortableColumn'     => 'ownerSort',
                                      'pagerWidth'    => 75,
@@ -2189,7 +2194,7 @@ class CandidatesDataGrid extends DataGrid
                                                     ) as tags
                                                     ',
                                      'sortableColumn' => 'tags',
-                                     'pagerRender'    => 'return $rsData[\'tags\'];',
+                                     'pagerRender'    => 'return Template::escapeHtml($rsData[\'tags\']);',
                                      'pagerOptional' => false,
                                      'pagerWidth'     => 310,
                                      'exportable'     => false,
