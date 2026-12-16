@@ -66,7 +66,7 @@ class HTTPLogger
             $db->makeQueryString(date("Y-m-d H:i:s"))
         );
         
-        return (boolean) $db->query($sql);
+        return (bool) $db->query($sql);
     }
 
     /**

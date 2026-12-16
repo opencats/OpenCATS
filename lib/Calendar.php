@@ -443,7 +443,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -468,7 +468,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -487,7 +487,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**

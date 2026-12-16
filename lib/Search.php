@@ -1629,7 +1629,7 @@ class SavedSearches
             $this->_userID
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     //FIXME: Document me.

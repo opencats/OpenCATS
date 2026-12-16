@@ -698,7 +698,7 @@ class Contacts
             $this->_db->makeQueryInteger($contactID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**

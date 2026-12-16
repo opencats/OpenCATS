@@ -436,7 +436,7 @@ class ExtraFields
             $this->_dataItemType
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
     
     /**
@@ -458,7 +458,7 @@ class ExtraFields
             $this->_dataItemType
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
     
     /**
