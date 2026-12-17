@@ -60,6 +60,15 @@ class Calendar
      */
     public function getEventArray($month, $year)
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND NOT EXISTS (
+                SELECT 1 FROM candidate
+                WHERE calendar_event.data_item_type = ' . DATA_ITEM_CANDIDATE . '
+                  AND candidate.candidate_id = calendar_event.data_item_id
+                  AND candidate.is_admin_hidden = 1
+            )'
+            : '';
+
         // FIXME: Rewrite this query to use date ranges in WHERE, so that
         //        indexes can be used.
         $sql = sprintf(
@@ -116,10 +125,12 @@ class Calendar
                 DATE_FORMAT(calendar_event.date, '%%c') = %s
             AND
                 DATE_FORMAT(calendar_event.date, '%%Y') = %s
+            %s
             ORDER BY
                 dateSort ASC",
             $month,
-            $year
+            $year,
+            $adminHiddenCriterion
         );
 
         $rs = $this->_db->getAllAssoc($sql);
@@ -644,6 +655,15 @@ class Calendar
      */
     public function getUpcomingEventsHTML($limit, $flag = UPCOMING_FOR_CALENDAR, $includeHeading = true)
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND NOT EXISTS (
+                SELECT 1 FROM candidate
+                WHERE calendar_event.data_item_type = ' . DATA_ITEM_CANDIDATE . '
+                  AND candidate.candidate_id = calendar_event.data_item_id
+                  AND candidate.is_admin_hidden = 1
+            )'
+            : '';
+
         switch ($flag)
         {
             case UPCOMING_FOR_CALENDAR:
@@ -709,11 +729,13 @@ class Calendar
                 OR calendar_event.entered_by = %s
             )
             %s
+            %s
             ORDER BY
                 dateSort ASC",
             ($flag == UPCOMING_FOR_CALENDAR ? 'calendar_event.public = 1' : 'false'),
             $this->_userID,
-            $criteria
+            $criteria,
+            $adminHiddenCriterion
         );
         $todayRS = $this->_db->getAllAssoc($sql);
 
@@ -758,12 +780,14 @@ class Calendar
                 OR calendar_event.entered_by = %s
             )
             %s
+            %s
             ORDER BY
                 dateSort ASC
             LIMIT
                 0, %s",
             $this->_userID,
             $criteria,
+            $adminHiddenCriterion,
             $limit
         );
         $futureRS = $this->_db->getAllAssoc($sql);

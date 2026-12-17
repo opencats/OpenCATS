@@ -104,6 +104,10 @@ class ImportantPipelineDashboard extends DataGrid
      */
     public function getSQL($selectSQL, $joinSQL, $whereSQL, $havingSQL, $orderSQL, $limitSQL, $distinct = '')
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
+
         $sql = sprintf(
             "SELECT SQL_CALC_FOUND_ROWS %s
                 candidate_joborder.candidate_joborder_id as candidateJoborderID,
@@ -147,6 +151,7 @@ class ImportantPipelineDashboard extends DataGrid
             %s
             %s
             %s
+            %s
             %s",
             $distinct,
             PIPELINE_STATUS_SUBMITTED,
@@ -155,6 +160,7 @@ class ImportantPipelineDashboard extends DataGrid
             PIPELINE_STATUS_INTERVIEWING,
             PIPELINE_STATUS_OFFERED,
             JobOrderStatuses::getOpenStatusSQL(),
+            $adminHiddenCriterion,
             (strlen($whereSQL) > 0) ? ' AND ' . $whereSQL : '',
             (strlen($havingSQL) > 0) ? ' HAVING ' . $havingSQL : '',
             $orderSQL,
@@ -277,6 +283,10 @@ class CallsDataGrid extends DataGrid
      */
     public function getSQL($selectSQL, $joinSQL, $whereSQL, $havingSQL, $orderSQL, $limitSQL, $distinct = '')
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
+
         $sql = sprintf(
             "SELECT SQL_CALC_FOUND_ROWS %s
                 activity.activity_id AS activityID,
@@ -326,6 +336,7 @@ class CallsDataGrid extends DataGrid
                 activity.data_item_type = %s
             AND
                 activity.entered_by = %s
+                %s
                 %s
                 %s
             UNION
@@ -385,6 +396,7 @@ class CallsDataGrid extends DataGrid
             $distinct,
             DATA_ITEM_CANDIDATE,
             $this->_userID,
+            $adminHiddenCriterion,
             $this->dateCriterion,
             (strlen($whereSQL) > 0) ? ' AND ' . $whereSQL : '',
             $distinct,

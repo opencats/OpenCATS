@@ -33,6 +33,10 @@ class Dashboard
      */
     public function getPlacements()
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.first_name as firstName,
@@ -60,10 +64,12 @@ class Dashboard
                 joborder.recruiter = user.user_id
             WHERE
                 status_to = 800
+            %s
             ORDER BY
                 datesort DESC
             LIMIT
-                10"
+                10",
+            $adminHiddenCriterion
         );
 
         $rs = $this->_db->getAllAssoc($sql);
