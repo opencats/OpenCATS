@@ -40,27 +40,47 @@ if (!chdir(LEGACY_ROOT))
 
 $action = $_POST['a'];
 
-$completedTasks = '';
+$completedTasks = array();
 function markCompleted($task)
 {
     global $completedTasks;
 
-    $completedTasks .= '<tr><td width="295px;">' . $task
-        . '</td><td><span class="passedText">DONE</span></td></tr>';
+    $completedTasks[] = $task;
 }
 
 function setStatusBackup($status, $progress)
 {
     global $completedTasks;
 
-    $command = '<script type="text/javascript">setStatus(\'' . $status . '\');'
-        . ' setProgress(' . $progress . ');'
-        . ' progressComplete(\'' . $completedTasks.'\');</script>';
-
     $directory = $_SESSION['CATS']->retrieveValueByName('backupDirectory');
-    @file_put_contents($directory . 'progress.txt', $command);
+    $statusData = json_encode(array(
+        'status' => $status,
+        'progress' => $progress,
+        'completedTasks' => $completedTasks
+    ), JSON_INVALID_UTF8_SUBSTITUTE);
+    @file_put_contents($directory . 'progress.json', $statusData, LOCK_EX);
 }
 
+if ($action === 'progress')
+{
+    $directory = $_SESSION['CATS']->retrieveValueByName('backupDirectory');
+    header('Content-Type: application/json');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    echo ($directory ? @file_get_contents($directory . 'progress.json') : false) ?: 'null';
+    return;
+}
+
+if ($action === 'start' || $action === 'backup')
+{
+    // Serialize backup creation while the long-running request releases its session lock.
+    $backupLock = @fopen('./attachments/.backup.lock', 'c');
+    if ($backupLock === false || !flock($backupLock, LOCK_EX | LOCK_NB))
+    {
+        http_response_code(409);
+        die('Backup storage is unavailable or another backup is running.');
+    }
+}
 
 if ($action == 'start')
 {
@@ -108,8 +128,8 @@ if ($action == 'start')
         $extraPOSTData .= '&attachmentsOnly=true';
     }
 
-    echo '<script type="text/javascript">watchBackup(\'', $directory,
-        '\', \'', $extraPOSTData, '\', \'settings:backup\');</script>';
+    echo '<script type="text/javascript">watchBackup(\'', $extraPOSTData,
+        '\', \'settings:backup\');</script>';
 
 }
 
@@ -155,7 +175,8 @@ if ($action == 'backup')
         die('Error: Invalid attachment ID.');
     }
 
-    // FIXME: Show progress.
+    // Let authorised progress requests use this session during compression.
+    session_write_close();
 
     /* Create a new zip file. */
     $zipFilePath = $directory . 'catsbackup.bak';
