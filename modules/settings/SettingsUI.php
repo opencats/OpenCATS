@@ -2177,6 +2177,17 @@ class SettingsUI extends UserInterface
 
     private function deleteBackup()
     {
+        // Backups created before progress polling was authenticated may have no lock file.
+        if (is_file('./attachments/.backup.lock'))
+        {
+            $backupLock = @fopen('./attachments/.backup.lock', 'r+');
+            if ($backupLock === false || !flock($backupLock, LOCK_EX | LOCK_NB))
+            {
+                CommonErrors::fatal(COMMONERROR_FILEERROR, $this,
+                    'Backup storage is unavailable or another backup is running.');
+            }
+        }
+
         $attachments = new Attachments();
         $attachments->deleteAll(
             DATA_ITEM_COMPANY,

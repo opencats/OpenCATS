@@ -12,8 +12,6 @@
 
 var response;
 var backingUp = false;
-var refreshCounter = 0;
-var progressFile = null;
 
 /* Calls settings -> backup.  startBackup will output JS. */
 function startBackup(AJAXFunction, extraPOSTData)
@@ -35,6 +33,12 @@ function startBackup(AJAXFunction, extraPOSTData)
     {
         if (http.readyState != 4)
         {
+            return;
+        }
+
+        if (http.status == 409)
+        {
+            setStatus(http.responseText);
             return;
         }
 
@@ -62,7 +66,7 @@ function startBackup(AJAXFunction, extraPOSTData)
     );
 }
 
-function watchBackup(directoryName, extraPOSTData, AJAXFunction)
+function watchBackup(extraPOSTData, AJAXFunction)
 {
     /* Set up display here. */
     var http = AJAX_getXMLHttpObject();
@@ -72,12 +76,17 @@ function watchBackup(directoryName, extraPOSTData, AJAXFunction)
     POSTData += "&a=backup";
     POSTData += extraPOSTData;
 
-    progressFile =  directoryName + "progress.txt";
-
     var callback = function ()
     {
         if (http.readyState != 4)
         {
+            return;
+        }
+
+        backingUp = false;
+        if (http.status != 200)
+        {
+            setStatus(http.responseText || "The backup request failed.");
             return;
         }
 
@@ -107,16 +116,14 @@ function watchBackup(directoryName, extraPOSTData, AJAXFunction)
         true
     );
 
-    // Alternative code: document.getElementById('progressIFrame').src = 'ajax.php?f=settings:backup&a=backup';
-
-    refreshBackup();
+    refreshBackup(AJAXFunction);
 }
 
 /* Called by PHP to show what the progress is. */
 function setStatus(theStatus)
 {
     document.getElementById("backupRunning").style.display = "";
-    document.getElementById("progress").innerHTML = "&nbsp;" + theStatus;
+    document.getElementById("progress").textContent = "\u00a0" + theStatus;
 }
 
 function setProgress(theProgress)
@@ -144,46 +151,51 @@ function setProgress(theProgress)
     }
 }
 
-function progressComplete(theProgress)
+function progressComplete(completedTasks)
 {
-    document.getElementById("progressHistory").innerHTML = "<table>" + theProgress + "</table>";
+    var table = document.createElement("table");
+    for (var task of completedTasks)
+    {
+        var row = table.insertRow();
+        var taskCell = row.insertCell();
+        taskCell.style.width = "295px";
+        taskCell.textContent = task;
+        var result = row.insertCell();
+        result.className = "passedText";
+        result.textContent = "DONE";
+    }
+    document.getElementById("progressHistory").replaceChildren(table);
 }
 
-/* The following is a crude implementation of AJAX for the purpose of
- * retrieving a file unauthenticated and without using PHP.
- */
-function refreshBackup()
+function refreshBackup(AJAXFunction)
 {
-    var httpGet = AJAX_getXMLHttpObject();
-
-    var handleResponse = function()
-    {
-        var htmlObjectID = "tempJs";
-    
-        if (httpGet.readyState == 4)
-        {
-            response = httpGet.responseText;
-            document.getElementById(htmlObjectID).innerHTML = response;
-            if (response.indexOf("setProgress") != -1)
-            {
-                execJS(response);
-            }
-    
-            httpGet = AJAX_getXMLHttpObject();
-            setTimeout("refreshBackup()", 1000);
-        }
-    }
-
     if (!backingUp)
     {
         return;
     }
 
-    refreshCounter++;
+    var http = AJAX_getXMLHttpObject();
 
-    httpGet.open("post", progressFile + "?n=" + refreshCounter);
-    httpGet.onreadystatechange = handleResponse;
-    httpGet.send(null);
+    var handleResponse = function()
+    {
+        if (http.readyState != 4 || !backingUp)
+        {
+            return;
+        }
+
+        var status = http.response;
+        if (http.status == 200 && status)
+        {
+            setStatus(status.status);
+            setProgress(status.progress);
+            progressComplete(status.completedTasks);
+        }
+
+        setTimeout(() => refreshBackup(AJAXFunction), 1000);
+    }
+
+    AJAX_callCATSFunction(http, AJAXFunction, "&a=progress", handleResponse, 0, null, true, true);
+    http.responseType = "json";
 }
 
 function backupFinished()
