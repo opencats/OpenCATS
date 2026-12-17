@@ -24,7 +24,7 @@ $coreModules = array(
 
 /* OPENCATS Version */
 
-define('CATS_VERSION', '0.13.0');
+define('CATS_VERSION', '0.13.1');
 
 
 /* Copyright information at bottom of pages. */
