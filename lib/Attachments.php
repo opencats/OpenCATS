@@ -306,7 +306,7 @@ class Attachments
         }
 
         /* Sanity check. Don't delete the whole attachments directory. */
-        $directoryName = trim($rs['directoryName']);
+        $directoryName = trim($rs['directoryName'] ?? '');
         if (empty($directoryName) || $directoryName == '.')
         {
             return true;
@@ -365,7 +365,7 @@ class Attachments
         foreach ($rs as $rowNumber => $row)
         {
             /* Sanity check. Don't delete the whole attachments directory. */
-            $directoryName = trim($row['directoryName']);
+            $directoryName = trim($row['directoryName'] ?? '');
             if (empty($directoryName) || $directoryName === '.')
             {
                 continue;
@@ -509,7 +509,7 @@ class Attachments
                 '%s?m=attachments&amp;a=getAttachment&amp;id=%s&amp;directoryNameHash=%s',
                 CATSUtility::getIndexName(),
                 $data['attachmentID'],
-                urlencode(md5($data['directoryName']))
+                urlencode(md5($data['directoryName'] ?? ''))
             );
 
             $directoryName = $data['directoryName'];
@@ -522,7 +522,7 @@ class Attachments
                 sprintf(
                     'id=%s&amp;directoryNameHash=%s',
                     $data['attachmentID'],
-                    urlencode(md5($data['directoryName']))
+                    urlencode(md5($data['directoryName'] ?? ''))
                 ),
                 $rs[$index]['retrievalURL']
             );
@@ -576,7 +576,7 @@ class Attachments
                 '%s?m=attachments&amp;a=getAttachment&amp;id=%s&amp;directoryNameHash=%s',
                 CATSUtility::getIndexName(),
                 $rs['attachmentID'],
-                urlencode(md5($rs['directoryName']))
+                urlencode(md5($rs['directoryName'] ?? ''))
             );
         }
 
