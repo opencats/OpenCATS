@@ -137,6 +137,14 @@ class Export
         {
             foreach ($row as $key => $value)
             {
+                $value = (string) $value;
+                /* Keep numeric literals and mark formula-like values as text. */
+                if (preg_match('/\A[\p{Z}\p{Cc}\p{Cf}]*[=+\-@＝＋－＠\t\r\n]/u', $value) !== 0 &&
+                    (!is_numeric($value) || strpbrk($value, "\t\r\n") !== false))
+                {
+                    $value = "'" . $value;
+                }
+
                 /* Escape any double-quotes and place the value inside
                  * double quotes.
                  */
