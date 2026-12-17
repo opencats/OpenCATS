@@ -152,7 +152,7 @@
                             <section class="row g-2 mb-3">
                                 <label class="col-sm-4 col-form-label" for="docExecutable">Path to Antiword Executable:</label>
                                 <section class="col-sm-8">
-                                    <input class="form-control" type="text" name="docExecutable" id="docExecutable" />
+                                    <input class="form-control" type="text" name="docExecutable" id="docExecutable" readonly />
                                     <input type="hidden" name="docExecutableOrg" id="docExecutableOrg" />
                                 </section>
                             </section>
@@ -163,7 +163,7 @@
                             <section class="row g-2 mb-3">
                                 <label class="col-sm-4 col-form-label" for="pdfExecutable">Path to PDFToText Executable:</label>
                                 <section class="col-sm-8">
-                                    <input class="form-control" type="text" name="pdfExecutable" id="pdfExecutable" />
+                                    <input class="form-control" type="text" name="pdfExecutable" id="pdfExecutable" readonly />
                                     <input type="hidden" name="pdfExecutableOrg" id="pdfExecutableOrg" />
                                 </section>
                             </section>
@@ -174,7 +174,7 @@
                             <section class="row g-2 mb-3">
                                 <label class="col-sm-4 col-form-label" for="htmlExecutable">Path to Html2Text Executable:</label>
                                 <section class="col-sm-8">
-                                    <input class="form-control" type="text" name="htmlExecutable" id="htmlExecutable" />
+                                    <input class="form-control" type="text" name="htmlExecutable" id="htmlExecutable" readonly />
                                     <input type="hidden" name="htmlExecutableOrg" id="htmlExecutableOrg" />
                                 </section>
                             </section>
@@ -185,11 +185,12 @@
                             <section class="row g-2 mb-3">
                                 <label class="col-sm-4 col-form-label" for="rtfExecutable">Path to UnRTF Executable:</label>
                                 <section class="col-sm-8">
-                                    <input class="form-control" type="text" name="rtfExecutable" id="rtfExecutable" />
+                                    <input class="form-control" type="text" name="rtfExecutable" id="rtfExecutable" readonly />
                                     <input type="hidden" name="rtfExecutableOrg" id="rtfExecutableOrg" />
                                 </section>
                             </section>
-                            <input type="button" class="btn btn-primary" value="Test Configuration" onclick="Installpage_populate('a=testResumeParsing&amp;docExecutable='+escape(document.getElementById('docExecutable').value)+'&amp;pdfExecutable='+escape(document.getElementById('pdfExecutable').value)+'&amp;htmlExecutable='+escape(document.getElementById('htmlExecutable').value)+'&amp;rtfExecutable='+escape(document.getElementById('rtfExecutable').value));" />&nbsp;&nbsp;&nbsp;
+                            <p>Set custom parser executable paths in <code>config.php</code> before testing.</p>
+                            <input type="button" class="btn btn-primary" value="Test Configuration" onclick="Installpage_populate('a=testResumeParsing&amp;docExecutable='+encodeURIComponent(document.getElementById('docExecutable').value)+'&amp;pdfExecutable='+encodeURIComponent(document.getElementById('pdfExecutable').value)+'&amp;htmlExecutable='+encodeURIComponent(document.getElementById('htmlExecutable').value)+'&amp;rtfExecutable='+encodeURIComponent(document.getElementById('rtfExecutable').value));" />&nbsp;&nbsp;&nbsp;
                             <input type="button" class="btn btn-outline-secondary" value="Skip this Step" onclick="document.getElementById('resumeParsing').style.display='none';showTextBlock('mailSettings');Installpage_populate('a=mailSettings');">
                         </div>
                         <div id="mailSettings" style="display: none;">
@@ -219,9 +220,10 @@
                                     <section class="row g-2 mb-3">
                                         <label class="col-sm-4 col-form-label" for="mailSendmail">Sendmail Location: <span class="text-danger">*</span></label>
                                         <section class="col-sm-8">
-                                            <input class="form-control" type=text size=20 id="mailSendmail" value="" />
+                                            <input class="form-control" type=text size=20 id="mailSendmail" readonly value="" />
                                         </section>
                                     </section>
+                                    <p>Set the Sendmail executable path in <code>config.php</code>.</p>
                                 </div>
                                 <div id="mailSmtpBox" style="display: none;">
                                     <section class="row g-2 mb-3">
@@ -253,7 +255,7 @@
                                 </div>
                             </form>
                             <br />
-                            <input type="button" class="btn btn-primary" id="setMailSettings" value="Next -->" onclick="if (document.getElementById('mailFromAddress').value=='') alert('Please enter a reply E-Mail Address.'); else {Installpage_populate('a=setMailSettings&amp;mailSupport='+escape(document.getElementById('mailSupport').value)+'&amp;mailSendmail='+escape(document.getElementById('mailSendmail').value)+'&amp;mailSmtpHost='+escape(document.getElementById('mailSmtpHost').value)+'&amp;mailSmtpPort='+escape(document.getElementById('mailSmtpPort').value)+'&amp;mailSmtpUsername='+escape(document.getElementById('mailSmtpUsername').value)+'&amp;mailSmtpPassword='+escape(document.getElementById('mailSmtpPassword').value)+'&amp;mailFromAddress='+escape(document.getElementById('mailFromAddress').value));}" />
+                            <input type="button" class="btn btn-primary" id="setMailSettings" value="Next -->" onclick="if (document.getElementById('mailFromAddress').value=='') alert('Please enter a reply E-Mail Address.'); else {Installpage_populate('a=setMailSettings&amp;mailSupport='+escape(document.getElementById('mailSupport').value)+'&amp;mailSendmail='+encodeURIComponent(document.getElementById('mailSendmail').value)+'&amp;mailSmtpHost='+escape(document.getElementById('mailSmtpHost').value)+'&amp;mailSmtpPort='+escape(document.getElementById('mailSmtpPort').value)+'&amp;mailSmtpUsername='+escape(document.getElementById('mailSmtpUsername').value)+'&amp;mailSmtpPassword='+escape(document.getElementById('mailSmtpPassword').value)+'&amp;mailFromAddress='+escape(document.getElementById('mailFromAddress').value));}" />
                         </div>
                         <div class="alert alert-info" role="status" id="detectingOptional" style="display: none;">
                             <h1 class="h5 mb-3">Loading Extras - Detecting Installed Components</h1>

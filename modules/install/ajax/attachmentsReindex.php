@@ -11,6 +11,25 @@
 
 include_once(dirname(__DIR__, 3) . '/ajax/bootstrap.php');
 
+chdir(dirname(__DIR__, 3));
+
+/* Only the unlocked wizard can run this as an installation step. */
+if (file_exists(LEGACY_ROOT . '/INSTALL_BLOCK') || ($action ?? null) !== 'onReindexResumes')
+{
+    $interface = new SecureAJAXInterface();
+    if ($_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) < ACCESS_LEVEL_SA)
+    {
+        die('No permission.');
+    }
+
+    include_once(LEGACY_ROOT . '/lib/Users.php');
+    $user = (new Users())->getForceLogoutData($interface->getUserID());
+    if (empty($user) || $user['forceLogout'] || $user['accessLevel'] < ACCESS_LEVEL_SA)
+    {
+        die('No permission.');
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 {
     header('Content-Type: text/html; charset=UTF-8');
@@ -22,7 +41,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST')
          '<p>This maintenance action must be triggered via POST.</p>',
          '<p>This starts the attachment reindex process.</p>',
          '<form method="post" action="', $actionURL, '">',
+         '<input type="hidden" name="f" value="install:attachmentsReindex" />',
          '<input type="hidden" name="postback" value="postback" />',
+         '<input type="hidden" name="csrfToken" value="',
+         htmlspecialchars($_SESSION['CATS']->getCSRFToken(), ENT_QUOTES, 'UTF-8'),
+         '" />',
          '<button type="submit">Run maintenance now</button>',
          '</form>',
          '</body></html>';
@@ -32,11 +55,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 include_once(LEGACY_ROOT . '/config.php');
 include_once(LEGACY_ROOT . '/lib/DatabaseConnection.php');
 include_once(LEGACY_ROOT . '/lib/ModuleUtility.php');
-
-if (file_exists('INSTALL_BLOCK'))
-{
-    $interface = new SecureAJAXInterface();
-}
 
 if( ini_get('safe_mode') )
 {
@@ -52,11 +70,6 @@ else
 $reindexed = 0;
 
 include_once(LEGACY_ROOT . '/lib/Attachments.php');
-
-if (file_exists('INSTALL_BLOCK') && ($_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) < ACCESS_LEVEL_SA))
-{
-    die('No permision.');
-}
 
 $db = DatabaseConnection::getInstance();
  
@@ -88,9 +101,7 @@ foreach ($rs as $index => $data)
     }
     else
     {
-        $documentToText->convert($storedFilename, $documentType);
-
-        if (!$documentToText->isError())
+        if ($documentToText->convert($storedFilename, $documentType))
         {
             $extractedText = $documentToText->getString();
             

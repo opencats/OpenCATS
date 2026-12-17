@@ -11,6 +11,7 @@
 
 include(LEGACY_ROOT . '/lib/ACL.php');
 include_once(LEGACY_ROOT . '/lib/DateUtility.php');
+include_once(LEGACY_ROOT . '/lib/MRU.php');
 
 /**
  *  CATS Session Object

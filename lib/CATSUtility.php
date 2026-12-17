@@ -114,11 +114,11 @@ class CATSUtility
      * Modifies a setting in config.php (actually modifies the file). String
      * settings need to actually be enclosed in quotes.
      *
-     * @param string Name of setting to modify.
-     * @param string New value to assign to setting.
+     * @param string|array Setting name or a map of names to values.
+     * @param string|null New value when updating a single setting.
      * @return boolean Was the setting changed successfully?
      */
-    public static function changeConfigSetting($name, $value)
+    public static function changeConfigSetting($name, $value = null)
     {
         /* Make sure we can read and write to config.php. */
         if (!is_readable('config.php') || !is_writeable('config.php'))
@@ -133,17 +133,26 @@ class CATSUtility
             return false;
         }
 
+        $settings = is_array($name) ? $name : array($name => $value);
         $newconfig = array();
-        foreach ($config as $index => $line)
+        $updated = array();
+        foreach ($config as $line)
         {
-            if (strpos($line, 'define(\'' . $name . '\'') === 0)
+            foreach ($settings as $setting => $settingValue)
             {
-                $newconfig[] = sprintf("define('%s', %s);", $name, $value);
+                if (strpos($line, "define('$setting'") === 0)
+                {
+                    $line = sprintf("define('%s', %s);", $setting, $settingValue);
+                    $updated[$setting] = true;
+                    break;
+                }
             }
-            else
-            {
-                $newconfig[] = rtrim($line);
-            }
+            $newconfig[] = rtrim($line);
+        }
+
+        if (count($updated) !== count($settings))
+        {
+            return false;
         }
 
         $result = @file_put_contents(
