@@ -23,9 +23,9 @@ $coreModules = array(
     'settings'   => '10',
 );
 
-/* CATS Version */
+/* OPENCATS Version */
 
-define('CATS_VERSION', '0.10.0');
+define('CATS_VERSION', '0.13.1');
 
 
 /* Copyright information at bottom of pages. */
@@ -209,6 +209,7 @@ $timeZones = array(
     array(-3,   'GMT-03:00 Brasilia'),
     array(-3,   'GMT-03:00 Buenos Aires, Georgetown'),
     array(-3,   'GMT-03:00 Montevideo'),
+    array(-3,   'GMT-03:00 Asuncion'),
     array(-2,   'GMT-02:00 Mid-Atlantic'),
     array(-1,   'GMT-01:00 Azores'),
     array(-1,   'GMT-01:00 Cape Verde Is.'),
@@ -308,6 +309,7 @@ $countries = array(
     'PE' => 'Peru',
     'PL' => 'Poland',
     'PT' => 'Portugal',
+    'PY' => 'Paraguay',
     'RO' => 'Romania',
     'SA' => 'Saudi Arabia',
     'SE' => 'Sweden',

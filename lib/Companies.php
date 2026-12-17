@@ -458,7 +458,7 @@ class Companies
         /* Find associated attachments. */
         $attachments = new Attachments();
         $attachmentsRS = $attachments->getAll(
-            DATA_ITEM_COMPANY, $companyID
+            DATA_ITEM_COMPANY, $companyID, false
         );
 
         /* Delete associated contacts. */
@@ -795,10 +795,14 @@ class Companies
      * for the specified company ID.
      *
      * @param integer Company ID
+     * @param boolean Whether to include administratively hidden job orders
      * @return array Job Orders data
      */
-    public function getJobOrdersArray($companyID)
+    public function getJobOrdersArray($companyID, $allowAdministrativeHidden = false)
     {
+        $adminHiddenCriterion = $allowAdministrativeHidden
+            ? ''
+            : 'AND (joborder.is_admin_hidden <> 1 OR joborder.is_admin_hidden IS NULL)';
         $sql = sprintf(
             "SELECT
                 joborder.joborder_id AS jobOrderID,
@@ -806,13 +810,15 @@ class Companies
                 company.name AS companyName
             FROM
                 joborder
-            LEFT JOIN company
+            INNER JOIN company
                 ON joborder.company_id = company.company_id
             WHERE
                 joborder.company_id = %s
+                %s
             ORDER BY
                 title ASC",
-            $this->_db->makeQueryInteger($companyID)
+            $this->_db->makeQueryInteger($companyID),
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -1062,7 +1068,7 @@ class CompaniesDataGrid extends DataGrid
 
 
             'Web Site' =>      array('select'  => 'company.url AS webSite',
-                                     'pagerRender'     => 'return \'<a href="\'.htmlspecialchars($rsData[\'webSite\']).\'" target="_blank">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
+                                     'pagerRender'     => 'return \'<a href="\'.Template::escapeUrl($rsData[\'webSite\']).\'" target="_blank">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
                                      'sortableColumn'    => 'webSite',
                                      'pagerWidth'   => 80,
                                      'filter'         => 'company.url'),
@@ -1070,7 +1076,7 @@ class CompaniesDataGrid extends DataGrid
             'Owner' =>         array('select'   => 'owner_user.first_name AS ownerFirstName,' .
                                                    'owner_user.last_name AS ownerLastName,' .
                                                    'CONCAT(owner_user.last_name, owner_user.first_name) AS ownerSort',
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'ownerFirstName\'] . " " .$rsData[\'ownerLastName\'];',
                                      'sortableColumn'     => 'ownerSort',
                                      'pagerWidth'    => 75,
@@ -1081,7 +1087,7 @@ class CompaniesDataGrid extends DataGrid
                                                    'contact.last_name AS contactLastName,' .
                                                    'CONCAT(contact.last_name, contact.first_name) AS contactSort,' .
                                                    'contact.contact_id AS contactID',
-                                     'pagerRender'      => 'return \'<a href="'.CATSUtility::getIndexName().'?m=contacts&amp;a=show&amp;contactID=\'.$rsData[\'contactID\'].\'">\'.StringUtility::makeInitialName($rsData[\'contactFirstName\'], $rsData[\'contactLastName\'], false, LAST_NAME_MAXLEN).\'</a>\';',
+                                     'pagerRender'      => 'return \'<a href="'.CATSUtility::getIndexName().'?m=contacts&amp;a=show&amp;contactID=\'.$rsData[\'contactID\'].\'">\'.Template::escapeHtml(StringUtility::makeInitialName($rsData[\'contactFirstName\'], $rsData[\'contactLastName\'], false, LAST_NAME_MAXLEN)).\'</a>\';',
                                      'exportRender'     => 'return $rsData[\'contactFirstName\'] . " " .$rsData[\'contactLastName\'];',
                                      'sortableColumn'     => 'contactSort',
                                      'pagerWidth'    => 75,

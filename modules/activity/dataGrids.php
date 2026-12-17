@@ -127,7 +127,7 @@ class ActivityDataGrid extends DataGrid
                                      'filter'    => 'activity.notes'),
 
             'Entered By' =>         array(
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'enteredByFirstName\'], $rsData[\'enteredByLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'enteredByFirstName\'], $rsData[\'enteredByLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'enteredByFirstName\'] . " " .$rsData[\'enteredByLastName\'];',
                                      'sortableColumn'     => 'enteredBySort',
                                      'pagerWidth'    => 60,
@@ -156,6 +156,10 @@ class ActivityDataGrid extends DataGrid
      */
     public function getSQL($selectSQL, $joinSQL, $whereSQL, $havingSQL, $orderSQL, $limitSQL, $distinct = '')
     {   
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
+
         $orderSQLWithTieBreaker = $orderSQL;
         if (preg_match('/^ORDER BY\s+dateCreatedSort\s+(ASC|DESC)\s*$/i', $orderSQLWithTieBreaker, $matches))
         {
@@ -206,6 +210,7 @@ class ActivityDataGrid extends DataGrid
                 ON activity.data_item_id = candidate.candidate_id
             WHERE
                 activity.data_item_type = %s
+                %s
                 %s
                 %s
             UNION
@@ -259,6 +264,7 @@ class ActivityDataGrid extends DataGrid
             %s",
             $distinct,
             DATA_ITEM_CANDIDATE,
+            $adminHiddenCriterion,
             $this->dateCriterion,
             (strlen($whereSQL) > 0) ? ' AND ' . $whereSQL : '',
             $distinct,

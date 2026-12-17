@@ -13,7 +13,7 @@
 
 include_once('./config.php');
 
-if (!file_exists('INSTALL_BLOCK') && !isset($_POST['performMaintenence']))
+if (!file_exists('INSTALL_BLOCK') && empty($maintPage))
 {
     include(LEGACY_ROOT . '/modules/install/notinstalled.php');
     die();
@@ -44,8 +44,11 @@ include_once(LEGACY_ROOT . '/lib/SchemaMigrationStatus.php');
 
 
 /* Give the session a unique name to avoid conflicts and start the session. */
-@session_name(CATS_SESSION_NAME);
-session_start();
+if (session_status() !== PHP_SESSION_ACTIVE)
+{
+    @session_name(CATS_SESSION_NAME);
+    session_start();
+}
 
 /* Try to prevent caching. */
 header('Last-Modified: ' . gmdate('D, d M Y H:i:s') . ' GMT');
@@ -124,6 +127,26 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST' &
     {
         CommonErrors::fatal(COMMONERROR_BADFIELDS, null, 'Invalid request.');
     }
+}
+
+if (!empty($maintPage))
+{
+    if (PHP_SAPI !== 'cli' && file_exists('INSTALL_BLOCK') &&
+        (!$_SESSION['CATS']->isLoggedIn() ||
+         empty($forceLogoutData) ||
+         $_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) < ACCESS_LEVEL_SA))
+    {
+        die('No permission.');
+    }
+
+    /* Maintenance must inspect the schema even for an existing session. */
+    if (file_exists('./modules.cache'))
+    {
+        @unlink('./modules.cache');
+    }
+    unset($_SESSION['modules']);
+    ModuleUtility::getModules();
+    return;
 }
 
 $isPublicRequest =

@@ -172,6 +172,12 @@ class Mailer
             return true;
         }
 
+        if (MAIL_MAILER == MAILER_MODE_SENDMAIL && $this->_mailer->Sendmail === '')
+        {
+            $this->_errorMessage = 'Set MAIL_SENDMAIL_PATH to a supported Sendmail executable path in config.php.';
+            return false;
+        }
+
         $this->_mailer->From     = $from[0];
         $this->_mailer->FromName = $from[1];
 
@@ -284,7 +290,41 @@ class Mailer
 
             case MAILER_MODE_SENDMAIL:
                 $this->_mailer->isSendmail();
-                $this->_mailer->Sendmail = MAIL_SENDMAIL_PATH;
+                $this->_mailer->Sendmail = '';
+                $path = MAIL_SENDMAIL_PATH;
+                if (!is_string($path) || str_contains($path, "\0") ||
+                    !is_file($path) || !is_executable($path))
+                {
+                    break;
+                }
+
+                $directory = realpath(dirname($path));
+                if ($directory === false)
+                {
+                    break;
+                }
+                $path = rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($path);
+
+                /* PHPMailer escapes the complete command. Only accept a
+                 * single path whose argument survives that escaping intact.
+                 */
+                if (PHP_OS_FAMILY === 'Windows')
+                {
+                    $path = str_replace('\\', '/', $path);
+                    $argument = preg_match('/\s|"/', $path) ? '' : $path;
+                }
+                else
+                {
+                    $argument = escapeshellarg($path);
+                    if ($argument !== "'" . $path . "'" || str_contains($path, "'"))
+                    {
+                        $argument = '';
+                    }
+                }
+                if (escapeshellcmd($argument) === $argument)
+                {
+                    $this->_mailer->Sendmail = $argument;
+                }
                 break;
 
             case MAILER_MODE_SMTP:

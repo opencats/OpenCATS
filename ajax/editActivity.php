@@ -65,9 +65,7 @@ $activityDate = trim(urldecode($_POST['date']));
 $activityHour = trim(urldecode($_POST['hour']));
 $activityMinute = trim(urldecode($_POST['minute']));
 
-$dateFormatFlag = $_SESSION['CATS']->isDateDMY()
-    ? DATE_FORMAT_DDMMYY
-    : DATE_FORMAT_MMDDYY;
+$dateFormatFlag = $_SESSION['CATS']->getDateFormat();
 
 if (!DateUtility::validate('-', $activityDate, $dateFormatFlag))
 {
@@ -112,10 +110,10 @@ $interface->outputXMLPage(
     "    <errorcode>0</errorcode>\n" .
     "    <errormessage></errormessage>\n" .
     "    <type>"            . $activityEntry['type'] . "</type>\n" .
-    "    <typedescription>" . $activityEntry['typeDescription'] . "</typedescription>\n" .
-    "    <notes>"           . htmlspecialchars($activityEntry['notes']) . "</notes>\n" .
-    "    <regarding>"       . htmlspecialchars($activityEntry['regarding']) . "</regarding>\n" .
-    "    <date>"            . htmlspecialchars($activityEntry['dateCreated']) . "</date>\n" .
+    "    <typedescription>" . htmlspecialchars((string) $activityEntry['typeDescription'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</typedescription>\n" .
+    "    <notes>"           . htmlspecialchars((string) $activityEntry['notes'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</notes>\n" .
+    "    <regarding>"       . htmlspecialchars((string) $activityEntry['regarding'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</regarding>\n" .
+    "    <date>"            . htmlspecialchars((string) $activityEntry['dateCreated'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</date>\n" .
     "</data>\n"
 );
 

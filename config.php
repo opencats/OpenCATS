@@ -32,14 +32,17 @@ define('PARSING_ENABLED', false);
 /* If you have an SSL compatible server, you can enable SSL for all of CATS. */
 define('SSL_ENABLED', false);
 
-/* Text parser settings. Remember to use double backslashes (\) to represent
+/* Configure custom parser executables here. Use trusted executables installed
+ * by the host administrator. The web installer can enable or disable them.
+ * External parser execution requires PHP's proc_open function.
+ * Remember to use double backslashes (\) to represent
  * one backslash (\). On Windows, installing in C:\antiword\ is
  * recomended, in which case you should set ANTIWORD_PATH (below) to
  * 'C:\\antiword\\antiword.exe'. Windows Antiword will have problems locating
  * mapping files if you install it anywhere but C:\antiword\.
  */
 define('ANTIWORD_PATH', "\\path\\to\\antiword");
-define('ANTIWORD_MAP', '8859-1.txt');
+define('ANTIWORD_MAP', 'UTF-8.txt');
 
 /* XPDF / pdftotext settings. Remember to use double backslashes (\) to represent
  * one backslash (\).
@@ -175,8 +178,7 @@ define('DEMO_PASSWORD',  'john99');
  */
 define('MAIL_MAILER', 3);
 
-/* Sendmail Settings. You don't need to worry about this unless MAIL_MAILER
- * is set to 2.
+/* Set the trusted Sendmail executable here when using MAIL_MAILER mode 2.
  */
 define('MAIL_SENDMAIL_PATH', "/usr/sbin/sendmail");
 

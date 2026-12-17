@@ -301,6 +301,32 @@ class CareersUI extends UserInterface
                 die();
             }
 
+            // Validate the attachment before updating any candidate information.
+            $attachmentsLib = new Attachments();
+            $attachmentID = false;
+            if (array_key_exists('attachmentID', $_POST))
+            {
+                if ((!is_string($_POST['attachmentID']) && !is_int($_POST['attachmentID']))
+                    || !$this->isOptionalIDValid('attachmentID', $_POST)
+                    || filter_var($_POST['attachmentID'], FILTER_VALIDATE_INT,
+                        array('options' => array('min_range' => -1))) === false)
+                {
+                    CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid attachment ID.');
+                }
+
+                $attachmentID = (string) $_POST['attachmentID'] !== '-1' ? $_POST['attachmentID'] : false;
+                if ($attachmentID !== false)
+                {
+                    $attachment = $attachmentsLib->get($attachmentID);
+                    if (!isset($attachment['dataItemType'], $attachment['dataItemID'])
+                        || $attachment['dataItemType'] != DATA_ITEM_CANDIDATE
+                        || $attachment['dataItemID'] != $candidate['candidateID'])
+                    {
+                        CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid attachment ID.');
+                    }
+                }
+            }
+
             // Get the fields (if included in the template) to update
             $fields = array('firstName', 'lastName', 'email1', 'phoneHome', 'phoneCell', 'phoneWork', 'address', 'address2',
                 'country', 'city', 'state', 'zip', 'keySkills', 'currentEmployer', 'bestTimeToCall'
@@ -327,19 +353,6 @@ class CareersUI extends UserInterface
             }
             $fieldValues['country'] = $country;
 
-            // Get the attachment to replace (if exists)
-            $attachmentID = false;
-            if (isset($_POST['attachmentID']))
-            {
-                if (!$this->isOptionalIDValid('attachmentID', $_POST))
-                {
-                    CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid attachment ID.');
-                }
-
-                $attachmentID = $_POST['attachmentID'] != '-1' ? $_POST['attachmentID'] : false;
-            }
-
-            $attachmentsLib = new Attachments();
             $candidatesLib = new Candidates();
 
             // Update the candidate's information
@@ -373,11 +386,7 @@ class CareersUI extends UserInterface
                 $candidate['isHot'] ? true : false,
                 '',
                 '',
-                $candidate['eeoGender'],
-                $candidate['eeoEthnicType'],
-                $candidate['eeoVeteranType'],
-                $candidate['eeoDisabilityStatus'],
-                $country
+                country: $country
             );
 
             $uploadResume = FileUtility::getUploadFileFromPost('careerportaladd', 'file');
@@ -387,7 +396,10 @@ class CareersUI extends UserInterface
                 if ($uploadPath !== false)
                 {
                     // Replace most current resume with new uploaded resume
-                    $attachmentsLib->delete($attachmentID, true);
+                    if ($attachmentID !== false)
+                    {
+                        $attachmentsLib->delete($attachmentID, true);
+                    }
                     $attachmentCreator = new AttachmentCreator();
                     $attachmentCreator->createFromFile(DATA_ITEM_CANDIDATE, $candidate['candidateID'],
                         $uploadPath, false, '', true, true
@@ -402,8 +414,14 @@ class CareersUI extends UserInterface
         {
             $content = $template['Content - Candidate Registration'];
 
-            $jobID = intval($_GET['ID']);
-            $jobOrderData = $jobOrders->get($jobID);
+            $jobOrderData = $this->getPublicVacancy($jobOrders, $rs, $_GET['ID'] ?? null);
+            if ($jobOrderData === false)
+            {
+                $this->showUnavailableVacancy();
+                return;
+            }
+
+            $jobID = $jobOrderData['jobOrderID'];
             $jobTitleEscaped = htmlspecialchars((string) $jobOrderData['title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING);
 
             $content = str_replace(array('<applyContent>','</applyContent>'), '', $content);
@@ -459,6 +477,16 @@ class CareersUI extends UserInterface
         }
         else if ($p == 'applyToJob' || isset($_POST[$id='applyToJobSubAction']) && $_POST[$id] != '')
         {
+            $jobID = $_GET['ID'] ?? $_POST['ID'] ?? null;
+            $jobOrderData = $this->getPublicVacancy($jobOrders, $rs, $jobID);
+            if ($jobOrderData === false)
+            {
+                $this->showUnavailableVacancy();
+                return;
+            }
+
+            $jobID = $jobOrderData['jobOrderID'];
+
             // Pre-populations
             $firstName = isset($_POST[$id='firstName']) ? $_POST[$id] : '';
             $lastName = isset($_POST[$id='lastName']) ? $_POST[$id] : '';
@@ -568,18 +596,6 @@ class CareersUI extends UserInterface
             }
 
             $template['Content'] = $template['Content - Apply for Position'];
-
-            // Force integer
-            // FIXME: Input validation, and use isRequiredIDValid() to check for / force integer.
-            $jobID = intval(isset($_GET['ID']) ? $_GET['ID'] : $_POST['ID']);
-
-            $jobOrderData = $jobOrders->get($jobID);
-            if (!isset($jobOrderData['public']) || $jobOrderData['public'] == 0)
-            {
-                // FIXME: Generate valid XHTML error pages. Create an error/fatal method!
-                echo '<html><body>This position is no longer available.  Please wait while we direct you to the job list...<script>setTimeout("document.location.href=\'?m=careers&&p=showAll\';", 1500);</script></body></html>';
-                die();
-            }
 
             /* Make JavaScript validation rules. */
             $validator = $this->_makeApplyValidator($template);
@@ -772,11 +788,11 @@ class CareersUI extends UserInterface
         }
         else if ($p == 'onApplyToJobOrder')
         {
-            if (!$this->isRequiredIDValid('ID', $_POST))
+            $jobOrderData = $this->getPublicVacancy($jobOrders, $rs, $_POST['ID'] ?? null);
+            if ($jobOrderData === false)
             {
-                // FIXME: Generate valid XHTML error pages. Create an error/fatal method!
-                echo '<html><body>This position is invalid or no longer available. Please wait while we direct you to the job list...<script>setTimeout("document.location.href=\'?m=careers&&p=showAll\';", 1500);</script></body></html>';
-                die();
+                $this->showUnavailableVacancy();
+                return;
             }
 
             if ($this->careerPortalTemplateRequiresCaptcha($template['Content - Apply for Position']))
@@ -797,8 +813,6 @@ class CareersUI extends UserInterface
              * Applicant has completed their application, check to see if a questionnaire
              * is tied to this job order. If so, present it.
              */
-            $jobID = intval($_POST['ID']);
-            $jobOrderData = $jobOrders->get($jobID);
             $questionnaireLib = new Questionnaire();
 
             $questionnaireID = $jobOrderData['questionnaireID'];
@@ -814,22 +828,13 @@ class CareersUI extends UserInterface
             // Check for postback (if the applicant has completed the questionnaire) or if no questionnaire exists
             if ((isset($_GET[$id='questionnairePostBack']) && $_GET[$id] == '1') || !$questionnaireID)
             {
-                // Continue on our merry way
-                $this->onApplyToJobOrder($candidateID);
-
-                $jobOrderData = $jobOrders->get($jobID);
-                if (!isset($jobOrderData['public']) || $jobOrderData['public'] == 0)
-                {
-                    // FIXME: Generate valid XHTML error pages. Create an error/fatal method!
-                    echo '<html><body>This position is no longer available.  Please wait while we direct you to the job list...<script>setTimeout("document.location.href=\'?m=careers&&p=showAll\';", 1500);</script></body></html>';
-                    die();
-                }
+                $this->onApplyToJobOrder($jobOrderData, $candidateID);
 
                 $template['Content'] = $template['Content - Thanks for your Submission'];
                 $jobTitleEscaped = htmlspecialchars((string) $jobOrderData['title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING);
                 $jobDetailsUrl = CATSUtility::getIndexName() . '?m=careers'
                     . (isset($_GET['templateName']) ? '&templateName=' . urlencode($_GET['templateName']) : '')
-                    . '&p=showJob&ID=' . (string) $_POST['ID'];
+                    . '&p=showJob&ID=' . $jobOrderData['jobOrderID'];
                 $jobDetailsUrl = (string) $jobDetailsUrl;
                 if (preg_match('/^\s*javascript:/i', $jobDetailsUrl))
                 {
@@ -1093,17 +1098,32 @@ class CareersUI extends UserInterface
         return $candidate;
     }
 
-    private function candidateLogin($template, $jobOrders, $publicJobOrders)
+    private function getPublicVacancy($jobOrders, $publicJobOrders, $jobID)
     {
-        $jobID = $_GET['ID'] ?? null;
-        if ((!is_string($jobID) && !is_int($jobID)) || filter_var($jobID, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))) === false)
+        if ((!is_string($jobID) && !is_int($jobID)) ||
+            filter_var($jobID, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))) === false)
         {
             return false;
         }
+
         $jobID = (int) $jobID;
+        if (!in_array($jobID, array_column($publicJobOrders, 'jobOrderID')))
+        {
+            return false;
+        }
+
         $jobOrder = $jobOrders->get($jobID);
-        // Reuse the exact visibility rules used for the portal's vacancy listing.
-        if (empty($jobOrder['public']) || !in_array($jobID, array_column($publicJobOrders, 'jobOrderID')))
+        return empty($jobOrder['public']) ? false : $jobOrder;
+    }
+
+    private function showUnavailableVacancy()
+    {
+        echo '<html><body>This position is no longer available. Please wait while we direct you to the job list...<script>setTimeout("document.location.href=\'?m=careers&&p=showAll\';", 1500);</script></body></html>';
+    }
+
+    private function candidateLogin($template, $jobOrders, $publicJobOrders)
+    {
+        if ($this->getPublicVacancy($jobOrders, $publicJobOrders, $_GET['ID'] ?? null) === false)
         {
             return false;
         }
@@ -1583,26 +1603,11 @@ class CareersUI extends UserInterface
     }
 
     /* Called by Careers Page function to handle the processing of candidate input. */
-    private function onApplyToJobOrder($candidateID = false)
+    private function onApplyToJobOrder($jobOrderData, $candidateID)
     {
-        $jobOrders = new JobOrders();
+        $jobOrderID = $jobOrderData['jobOrderID'];
         $careerPortalSettings = new CareerPortalSettings();
 
-        if (!$this->isRequiredIDValid('ID', $_POST))
-        {
-            CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid job order ID.');
-            return;
-        }
-
-        $jobOrderID = $_POST['ID'];
-
-        $jobOrderData = $jobOrders->get($jobOrderID);
-        if (!isset($jobOrderData['public']) || $jobOrderData['public'] == 0)
-        {
-            CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'The specified job order could not be found.');
-            return;
-        }
-	    
         // NOTE: Careers Portal renders these values into HTML without consistent output escaping.
         // TODO (security/xss-hardening): Escape attributes/textarea/title consistently, then switch to getTrimmedInput().
         $lastName       = $this->getSanitisedInput('lastName', $_POST);
@@ -1658,13 +1663,15 @@ class CareersUI extends UserInterface
             $source = 'Online Careers Website';
         }
 
+        $candidates = new Candidates();
+        if ($candidateID === false && $candidates->getIDByEmail($email) > 0)
+        {
+            // An email match is not a verified identity. Keep the normal portal response.
+            return;
+        }
+
         $users = new Users();
         $automatedUser = $users->getAutomatedUser();
-
-        /* Find if another user with same e-mail exists. If so, update the user
-         * to contain the new information.
-         */
-        $candidates = new Candidates();
 
         if ($candidateID !== false)
         {
@@ -1683,12 +1690,6 @@ class CareersUI extends UserInterface
             $candidates->extraFields->setValuesOnEdit($candidateID);
         }
         else
-        {
-            // Lookup the candidate by e-mail, use that candidate instead if found (but don't update profile)
-            $candidateID = $candidates->getIDByEmail($email);
-        }
-
-        if ($candidateID === false || $candidateID < 0)
         {
             /* New candidate. */
             $candidateID = $candidates->add(
@@ -1762,13 +1763,11 @@ class CareersUI extends UserInterface
             // FIXME: Show parse errors!
 
             $fileUploaded = true;
-            $resumePath = $attachmentCreator->getNewFilePath();
+            $resumeAttachment = (new Attachments())->get($attachmentCreator->getAttachmentID());
         }
         /* Upload resume (with questionnaire) */
         else if (isset($_POST['file']) && !empty($_POST['file']))
         {
-            $resumePath = '';
-
             $newFilePath = FileUtility::getUploadFilePath('careerportaladd', $_POST['file']);
 
             if ($newFilePath !== false)
@@ -1792,7 +1791,7 @@ class CareersUI extends UserInterface
                 // FIXME: Show parse errors!
 
                 $fileUploaded = true;
-                $resumePath = $attachmentCreator->getNewFilePath();
+                $resumeAttachment = (new Attachments())->get($attachmentCreator->getAttachmentID());
             }
         }
 
@@ -1834,16 +1833,17 @@ class CareersUI extends UserInterface
 
         if ($fileUploaded)
         {
+            $resumeURL = $resumeAttachment['retrievalURL'];
             if (!$duplicatesOccurred)
             {
-                $activityNote .= ' <span style="font-weight: bold;">and'
-                    . ' attached a new resume (<a href="' . $resumePath
-                    . '">Download</a>)</span>';
+                $activityNote .= ' <strong>and'
+                    . ' attached a new resume (<a href="' . $resumeURL
+                    . '">Download</a>)</strong>';
             }
             else
             {
                 $activityNote .= ' and attached an existing resume (<a href="'
-                    . $resumePath . '">Download</a>)';
+                    . $resumeURL . '">Download</a>)';
             }
         }
 

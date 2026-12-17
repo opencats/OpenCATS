@@ -33,6 +33,10 @@ class Dashboard
      */
     public function getPlacements()
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.first_name as firstName,
@@ -60,10 +64,12 @@ class Dashboard
                 joborder.recruiter = user.user_id
             WHERE
                 status_to = 800
+            %s
             ORDER BY
                 datesort DESC
             LIMIT
-                10"
+                10",
+            $adminHiddenCriterion
         );
 
         $rs = $this->_db->getAllAssoc($sql);
@@ -200,14 +206,12 @@ class Dashboard
             case DASHBOARD_GRAPH_WEEKLY:
 		    default:
               // TODO:   Localization d/m, week starts on monday
-                if ($_SESSION['CATS']->isDateDMY())
+                $pattern = match ($_SESSION['CATS']->getDateFormat())
                 {
-                    $pattern = "d/m";
-                }
-                else
-                {
-                    $pattern = "m/d";
-                }            
+                    DATE_FORMAT_DDMMYY   => "d/m",
+                    DATE_FORMAT_YYYYMMDD => "m-d",
+                    default              => "m/d",
+                };
             
                 /* * 6 at the end gives us the last day in the week (first day in week plus 6 days) */
                 $data[$rsCurrentTime['currentWeekNumber']] = array('label' => date($pattern, $rsCurrentTime['currentWeekNumber']) . ' - ' . date($pattern, $rsCurrentTime['currentWeekNumber'] + $oneUnixDay * 6));

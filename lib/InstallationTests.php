@@ -620,7 +620,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Antiword binary %s is not executable (permissions: %s).</td></tr>',
-                    ANTIWORD_PATH,
+                    htmlspecialchars(ANTIWORD_PATH),
                     FileUtility::getOctalPermissions(ANTIWORD_PATH)
                 );
             }
@@ -628,7 +628,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Antiword binary %s does not exist.</td></tr>',
-                    ANTIWORD_PATH
+                    htmlspecialchars(ANTIWORD_PATH)
                 );
             }
 
@@ -655,7 +655,7 @@ class InstallationTests
         {
             echo sprintf(
                 '<tr class="pass"><td>Antiword binary %s can convert DOC files to text.</td></tr>',
-                ANTIWORD_PATH
+                htmlspecialchars(ANTIWORD_PATH)
             );
         }
         return true;
@@ -670,7 +670,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Pdftotext binary %s is not executable (permissions: %s).</td></tr>',
-                    PDFTOTEXT_PATH,
+                    htmlspecialchars(PDFTOTEXT_PATH),
                     FileUtility::getOctalPermissions(PDFTOTEXT_PATH)
                 );
             }
@@ -678,7 +678,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Pdftotext binary %s does not exist.</td></tr>',
-                    PDFTOTEXT_PATH
+                    htmlspecialchars(PDFTOTEXT_PATH)
                 );
             }
 
@@ -705,7 +705,7 @@ class InstallationTests
         {
             echo sprintf(
                 '<tr class="pass"><td>Pdftotext binary %s can convert PDF files to text.</td></tr>',
-                PDFTOTEXT_PATH
+                htmlspecialchars(PDFTOTEXT_PATH)
             );
         }
         return true;
@@ -720,7 +720,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Html2Text binary %s is not executable (permissions: %s).</td></tr>',
-                    HTML2TEXT_PATH,
+                    htmlspecialchars(HTML2TEXT_PATH),
                     FileUtility::getOctalPermissions(HTML2TEXT_PATH)
                 );
             }
@@ -728,7 +728,7 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>Html2Text binary %s does not exist.</td></tr>',
-                    HTML2TEXT_PATH
+                    htmlspecialchars(HTML2TEXT_PATH)
                 );
             }
 
@@ -755,7 +755,7 @@ class InstallationTests
         {
             echo sprintf(
                 '<tr class="pass"><td>Html2Text binary %s can convert HTML files to text.</td></tr>',
-                HTML2TEXT_PATH
+                htmlspecialchars(HTML2TEXT_PATH)
             );
         }
         return true;
@@ -770,15 +770,15 @@ class InstallationTests
             {
                 echo sprintf(
                     '<tr class="fail"><td>UnRTF binary %s is not executable (permissions: %s).</td></tr>',
-                    HTML2TEXT_PATH,
-                    FileUtility::getOctalPermissions(HTML2TEXT_PATH)
+                    htmlspecialchars(UNRTF_PATH),
+                    FileUtility::getOctalPermissions(UNRTF_PATH)
                 );
             }
             else
             {
                 echo sprintf(
                     '<tr class="fail"><td>UnRTF binary %s does not exist.</td></tr>',
-                    HTML2TEXT_PATH
+                    htmlspecialchars(UNRTF_PATH)
                 );
             }
 
@@ -805,7 +805,7 @@ class InstallationTests
         {
             echo sprintf(
                 '<tr class="pass"><td>UnRTF binary %s can convert RTF files to text.</td></tr>',
-                UNRTF_PATH
+                htmlspecialchars(UNRTF_PATH)
             );
         }
         return true;

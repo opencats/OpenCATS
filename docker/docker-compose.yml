@@ -5,14 +5,14 @@ services:
       ports:
           - "80:80"
           - "443:443"
+      volumes:
+        - ./nginx-opencats.conf:/etc/nginx/conf.d/basic.conf:ro
       volumes_from:
         - opencatsdata
 
     php:
       container_name: opencats_php
-      build:
-        context: ..
-        dockerfile: docker/php/Dockerfile
+      image: opencats/php-base:${PHP_VERSION:-8.4.27}
       volumes_from:
         - opencatsdata
 

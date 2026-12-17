@@ -40,7 +40,7 @@ include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
         $output .=
             "    <candidate>\n" .
             "        <id>"         . $candidateID . "</id>\n" .
-            "        <name>"         . $candidateRS['candidateFullName'] . "</name>\n" .
+            "        <name>"         . htmlspecialchars((string) $candidateRS['candidateFullName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</name>\n" .
             "    </candidate>\n";
     }
     $output .=

@@ -8,9 +8,13 @@ if (PHP_SAPI !== 'cli')
 
 $root = dirname(__DIR__, 2);
 chdir($root);
-define('LEGACY_ROOT', $root);
 $_SERVER['SERVER_SOFTWARE'] = 'Installer presentation fixture';
 $kind = $argv[1] ?? 'shell';
+$isInstallerRequest = in_array($kind, array('locked', 'start', 'checks', 'missing-database'), true);
+if (!$isInstallerRequest)
+{
+    define('LEGACY_ROOT', $root);
+}
 
 if ($kind === 'extras')
 {
@@ -46,21 +50,43 @@ if ($kind === 'unsupported')
     require 'modules/install/phpVersion.php';
     exit;
 }
-if (in_array($kind, array('locked', 'start', 'checks', 'missing-database'), true))
+if ($isInstallerRequest)
 {
-    // Isolate INSTALL_BLOCK and any filesystem probes from the working installation.
+    // The endpoint uses its application root for INSTALL_BLOCK and filesystem probes.
     $temporary = sys_get_temp_dir() . '/opencats-installer-' . bin2hex(random_bytes(8));
-    mkdir($temporary);
-    chdir($temporary);
+    mkdir($temporary, 0700);
     register_shutdown_function(static function () use ($temporary, $root) {
-        foreach (glob($temporary . '/*') as $file)
-        {
-            if (is_file($file)) unlink($file);
-        }
         chdir($root);
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($temporary, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($files as $file)
+        {
+            if ($file->isDir() && !$file->isLink())
+            {
+                rmdir($file->getPathname());
+            }
+            else
+            {
+                unlink($file->getPathname());
+            }
+        }
         rmdir($temporary);
     });
-    if ($kind === 'locked') file_put_contents('INSTALL_BLOCK', 'Presentation test');
+
+    mkdir($temporary . '/ajax', 0700);
+    mkdir($temporary . '/modules/install/ajax', 0700, true);
+    mkdir($temporary . '/modules/queue', 0700);
+    symlink($root . '/lib', $temporary . '/lib');
+    foreach (array('config.php', 'constants.php', 'ajax/bootstrap.php', 'modules/install/ajax/ui.php', 'modules/queue/constants.php') as $file)
+    {
+        copy($root . '/' . $file, $temporary . '/' . $file);
+    }
+    if ($kind === 'locked')
+    {
+        file_put_contents($temporary . '/INSTALL_BLOCK', 'Presentation test');
+    }
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = array('a' => match ($kind) {
         'checks' => 'installTest',
@@ -71,7 +97,8 @@ if (in_array($kind, array('locked', 'start', 'checks', 'missing-database'), true
     {
         $_POST += array('user' => '', 'pass' => '', 'host' => '', 'name' => '');
     }
-    require $root . '/modules/install/ajax/ui.php';
+    chdir($temporary);
+    require $temporary . '/modules/install/ajax/ui.php';
     exit;
 }
 

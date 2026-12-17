@@ -1272,9 +1272,7 @@ class CandidatesUI extends UserInterface
          * ahead and convert the date to MySQL format.
          */
         $dateAvailable = $this->getTrimmedInput('dateAvailable', $_POST);
-        $dateFormatFlag = $_SESSION['CATS']->isDateDMY()
-            ? DATE_FORMAT_DDMMYY
-            : DATE_FORMAT_MMDDYY;
+        $dateFormatFlag = $_SESSION['CATS']->getDateFormat();
         if (!empty($dateAvailable))
         {
             if (!DateUtility::validate('-', $dateAvailable, $dateFormatFlag))
@@ -1416,10 +1414,16 @@ class CandidatesUI extends UserInterface
         $notes           = $this->getTrimmedInput('notes', $_POST);
         $webSite         = $this->getTrimmedInput('webSite', $_POST);
         $bestTimeToCall  = $this->getTrimmedInput('bestTimeToCall', $_POST);
-        $gender          = $this->getTrimmedInput('gender', $_POST);
-        $race            = $this->getTrimmedInput('race', $_POST);
-        $veteran         = $this->getTrimmedInput('veteran', $_POST);
-        $disability      = $this->getTrimmedInput('disability', $_POST);
+        $EEOSettingsRS = (new EEOSettings())->getAll();
+        $canEditEEO = $EEOSettingsRS['enabled'] == 1 && $EEOSettingsRS['canSeeEEOInfo'];
+        $gender = $canEditEEO && $EEOSettingsRS['genderTracking'] == 1 && isset($_POST['gender'])
+            ? $this->getTrimmedInput('gender', $_POST) : null;
+        $race = $canEditEEO && $EEOSettingsRS['ethnicTracking'] == 1 && isset($_POST['race'])
+            ? $this->getTrimmedInput('race', $_POST) : null;
+        $veteran = $canEditEEO && $EEOSettingsRS['veteranTracking'] == 1 && isset($_POST['veteran'])
+            ? $this->getTrimmedInput('veteran', $_POST) : null;
+        $disability = $canEditEEO && $EEOSettingsRS['disabilityTracking'] == 1 && isset($_POST['disability'])
+            ? $this->getTrimmedInput('disability', $_POST) : null;
 
         /* Candidate source list editor. */
         $sourceCSV = $this->getTrimmedInput('sourceCSV', $_POST);
@@ -2694,7 +2698,7 @@ class CandidatesUI extends UserInterface
         $candidateID = $_POST['candidateID'];
 
         // FIXME: Checkbox?
-        $state = (boolean) $_POST['state'];
+        $state = (bool) $_POST['state'];
 
         $candidates = new Candidates();
         $candidates->administrativeHideShow($candidateID, $state);
@@ -2818,9 +2822,7 @@ class CandidatesUI extends UserInterface
          * ahead and convert the date to MySQL format.
          */
         $dateAvailable = $this->getTrimmedInput('dateAvailable', $_POST);
-        $dateFormatFlag = $_SESSION['CATS']->isDateDMY()
-            ? DATE_FORMAT_DDMMYY
-            : DATE_FORMAT_MMDDYY;
+        $dateFormatFlag = $_SESSION['CATS']->getDateFormat();
         if (!empty($dateAvailable))
         {
             if (!DateUtility::validate('-', $dateAvailable, $dateFormatFlag))
@@ -2896,10 +2898,16 @@ class CandidatesUI extends UserInterface
         $notes           = $this->getTrimmedInput('notes', $_POST);
         $webSite         = $this->getTrimmedInput('webSite', $_POST);
         $bestTimeToCall  = $this->getTrimmedInput('bestTimeToCall', $_POST);
-        $gender          = $this->getTrimmedInput('gender', $_POST);
-        $race            = $this->getTrimmedInput('race', $_POST);
-        $veteran         = $this->getTrimmedInput('veteran', $_POST);
-        $disability      = $this->getTrimmedInput('disability', $_POST);
+        $EEOSettingsRS = (new EEOSettings())->getAll();
+        $canEditEEO = $EEOSettingsRS['enabled'] == 1 && $EEOSettingsRS['canSeeEEOInfo'];
+        $gender = $canEditEEO && $EEOSettingsRS['genderTracking'] == 1
+            ? $this->getTrimmedInput('gender', $_POST) : '';
+        $race = $canEditEEO && $EEOSettingsRS['ethnicTracking'] == 1
+            ? $this->getTrimmedInput('race', $_POST) : '';
+        $veteran = $canEditEEO && $EEOSettingsRS['veteranTracking'] == 1
+            ? $this->getTrimmedInput('veteran', $_POST) : '';
+        $disability = $canEditEEO && $EEOSettingsRS['disabilityTracking'] == 1
+            ? $this->getTrimmedInput('disability', $_POST) : '';
 
         /* Candidate source list editor. */
         $sourceCSV = $this->getTrimmedInput('sourceCSV', $_POST);
@@ -3210,9 +3218,7 @@ class CandidatesUI extends UserInterface
 
             $activityDateOccurred = false;
             $isTimeFormat24 = $_SESSION['CATS']->isTimeFormat24();
-            $dateFormatFlag = $_SESSION['CATS']->isDateDMY()
-                ? DATE_FORMAT_DDMMYY
-                : DATE_FORMAT_MMDDYY;
+            $dateFormatFlag = $_SESSION['CATS']->getDateFormat();
             $activityDate = $this->getTrimmedInput('activityDate', $_POST);
             $activityHourSet = isset($_POST['activityHour']) && isset($_POST['activityMinute']) &&
                 ctype_digit((string) $_POST['activityHour']) &&
@@ -3263,9 +3269,7 @@ class CandidatesUI extends UserInterface
         {
             /* Bail out if we received an invalid date. */
             $trimmedDate = $this->getTrimmedInput('dateAdd', $_POST);
-            $dateFormatFlag = $_SESSION['CATS']->isDateDMY()
-                ? DATE_FORMAT_DDMMYY
-                : DATE_FORMAT_MMDDYY;
+            $dateFormatFlag = $_SESSION['CATS']->getDateFormat();
             if (empty($trimmedDate) ||
                 !DateUtility::validate('-', $trimmedDate, $dateFormatFlag))
             {

@@ -18,6 +18,7 @@ define('CALENDAR_EVENT_PERSONAL',  500);
 define('CALENDAR_EVENT_OTHER',     600);
 
 
+include_once(LEGACY_ROOT . '/lib/Template.php');
 include_once(LEGACY_ROOT . '/lib/ResultSetUtility.php');
 include_once(LEGACY_ROOT . '/lib/DateUtility.php');
 include_once(LEGACY_ROOT . '/lib/Companies.php');
@@ -137,6 +138,15 @@ class Calendar
      */
     public function getEventArray($month, $year)
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND NOT EXISTS (
+                SELECT 1 FROM candidate
+                WHERE calendar_event.data_item_type = ' . DATA_ITEM_CANDIDATE . '
+                  AND candidate.candidate_id = calendar_event.data_item_id
+                  AND candidate.is_admin_hidden = 1
+            )'
+            : '';
+
         // FIXME: Rewrite this query to use date ranges in WHERE, so that
         //        indexes can be used.
         $sql = sprintf(
@@ -193,10 +203,12 @@ class Calendar
                 DATE_FORMAT(calendar_event.date, '%%c') = %s
             AND
                 DATE_FORMAT(calendar_event.date, '%%Y') = %s
+            %s
             ORDER BY
                 dateSort ASC",
             $month,
-            $year
+            $year,
+            $adminHiddenCriterion
         );
 
         $rs = $this->_db->getAllAssoc($sql);
@@ -520,7 +532,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -545,7 +557,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -564,7 +576,7 @@ class Calendar
             $this->_db->makeQueryInteger($eventID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -721,6 +733,15 @@ class Calendar
      */
     public function getUpcomingEventsHTML($limit, $flag = UPCOMING_FOR_CALENDAR, $includeHeading = true)
     {
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND NOT EXISTS (
+                SELECT 1 FROM candidate
+                WHERE calendar_event.data_item_type = ' . DATA_ITEM_CANDIDATE . '
+                  AND candidate.candidate_id = calendar_event.data_item_id
+                  AND candidate.is_admin_hidden = 1
+            )'
+            : '';
+
         switch ($flag)
         {
             case UPCOMING_FOR_CALENDAR:
@@ -786,11 +807,13 @@ class Calendar
                 OR calendar_event.entered_by = %s
             )
             %s
+            %s
             ORDER BY
                 dateSort ASC",
             ($flag == UPCOMING_FOR_CALENDAR ? 'calendar_event.public = 1' : 'false'),
             $this->_userID,
-            $criteria
+            $criteria,
+            $adminHiddenCriterion
         );
         $todayRS = $this->_db->getAllAssoc($sql);
 
@@ -835,12 +858,14 @@ class Calendar
                 OR calendar_event.entered_by = %s
             )
             %s
+            %s
             ORDER BY
                 dateSort ASC
             LIMIT
                 0, %s",
             $this->_userID,
             $criteria,
+            $adminHiddenCriterion,
             $limit
         );
         $futureRS = $this->_db->getAllAssoc($sql);
@@ -940,7 +965,7 @@ class Calendar
                     }
                     else
                     {
-                        $string .= '&nbsp;' . $data['firstName'] . ' ' . $data['lastName'];
+                        $string .= '&nbsp;' . Template::escapeHtml($data['firstName']) . ' ' . Template::escapeHtml($data['lastName']);
                     }
                 }
                 $image = 'images/mru/candidate.gif';
@@ -959,7 +984,7 @@ class Calendar
                     }
                     else
                     {
-                        $string .= '&nbsp;' . $data['name'];
+                        $string .= '&nbsp;' . Template::escapeHtml($data['name']);
                     }
                 }
                 break;
@@ -977,7 +1002,7 @@ class Calendar
                     }
                     else
                     {
-                        $string .= '&nbsp;' . $data['firstName'] . ' ' . $data['lastName'];
+                        $string .= '&nbsp;' . Template::escapeHtml($data['firstName']) . ' ' . Template::escapeHtml($data['lastName']);
                     }
                 }
                 break;
@@ -995,7 +1020,7 @@ class Calendar
                     }
                     else
                     {
-                        $string .= '&nbsp;' . $data['title'];
+                        $string .= '&nbsp;' . Template::escapeHtml($data['title']);
                     }
                 }
                 break;

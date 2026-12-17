@@ -44,8 +44,8 @@ foreach ($contactsArray as $rowIndex => $row)
     $output .=
         "    <contact>\n" .
         "        <id>"        . $contactsArray[$rowIndex]['contactID'] . "</id>\n" .
-        "        <firstname>" . $contactsArray[$rowIndex]['firstName'] . "</firstname>\n" .
-        "        <lastname>"  . $contactsArray[$rowIndex]['lastName']  . "</lastname>\n" .
+        "        <firstname>" . htmlspecialchars((string) $contactsArray[$rowIndex]['firstName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</firstname>\n" .
+        "        <lastname>"  . htmlspecialchars((string) $contactsArray[$rowIndex]['lastName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)  . "</lastname>\n" .
         "    </contact>\n";
 }
 

@@ -11,9 +11,12 @@
 
 include_once(dirname(__DIR__, 3) . '/ajax/bootstrap.php');
 
-include_once(LEGACY_ROOT . '/config.php');
+chdir(dirname(__DIR__, 3));
+
 include_once(LEGACY_ROOT . '/lib/InstallationTests.php');
 include_once(LEGACY_ROOT . '/lib/CATSUtility.php');
+include_once(LEGACY_ROOT . '/lib/SystemUtility.php');
+include_once(LEGACY_ROOT . '/lib/Template.php');
 
 if( ini_get('safe_mode') )
 {
@@ -33,8 +36,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST')
 
 $_REQUEST = $_POST;
 
-if (file_exists('modules.cache')) @unlink('modules.cache');
-
 if (!isset($_REQUEST['a']) || empty($_REQUEST['a']))
 {
     die('Invalid action.');
@@ -43,7 +44,7 @@ if (!isset($_REQUEST['a']) || empty($_REQUEST['a']))
 $action = $_REQUEST['a'];
 
 /* Don't allow installation if ./INSTALL_BLOCK exists. */
-if (file_exists('INSTALL_BLOCK'))
+if (file_exists(LEGACY_ROOT . '/INSTALL_BLOCK'))
 {
     echo '
         <script type="text/javascript">
@@ -52,6 +53,8 @@ if (file_exists('INSTALL_BLOCK'))
         </script>';
     die();
 }
+
+if (file_exists('modules.cache')) @unlink('modules.cache');
 
 switch ($action)
 {
@@ -185,7 +188,7 @@ switch ($action)
                 setActiveStep(5);
                 showTextBlock(\'mailSettings\');
                 document.getElementById(\'mailSupport\').value = \'opt' . ($mailOption != '' ? $mailOption : htmlspecialchars(MAIL_MAILER)) . '\';
-                document.getElementById(\'mailSendmail\').value = \'' . htmlspecialchars(MAIL_SENDMAIL_PATH) . '\';
+                document.getElementById(\'mailSendmail\').value = ' . Template::escapeJs(MAIL_SENDMAIL_PATH) . ';
                 document.getElementById(\'mailSmtpHost\').value = \'' . htmlspecialchars(MAIL_SMTP_HOST) . '\';
                 document.getElementById(\'mailSmtpPort\').value = \'' . htmlspecialchars(MAIL_SMTP_PORT) . '\';
                 document.getElementById(\'mailSmtpUsername\').value = \'' . htmlspecialchars(MAIL_SMTP_USER) . '\';
@@ -196,8 +199,21 @@ switch ($action)
         break;
 
     case 'setMailSettings':
-        $mailSupportTxt = $_REQUEST['mailSupport'];
-        $mailSendmailPath = trim($_REQUEST['mailSendmail']);
+        $mailSupportTxt = $_POST['mailSupport'] ?? '';
+        if (!in_array($mailSupportTxt, array('opt0', 'opt1', 'opt2', 'opt3', 'opt4'), true))
+        {
+            echo '<p class="text-danger">Select a mail delivery method.</p>';
+            break;
+        }
+        $mailSupport = (int) substr($mailSupportTxt, 3);
+        if (($_POST['mailSendmail'] ?? MAIL_SENDMAIL_PATH) !== MAIL_SENDMAIL_PATH ||
+            ($mailSupport === 2 &&
+             (!is_string(MAIL_SENDMAIL_PATH) || str_contains(MAIL_SENDMAIL_PATH, "\0") ||
+              !is_file(MAIL_SENDMAIL_PATH) || !is_executable(MAIL_SENDMAIL_PATH))))
+        {
+            echo '<p class="text-danger">Set the path to an installed Sendmail executable in config.php.</p>';
+            break;
+        }
         $mailSmtpHost = trim($_REQUEST['mailSmtpHost']);
         $mailSmtpPort = intval(trim($_REQUEST['mailSmtpPort']));
         $mailSmtpUsername = trim($_REQUEST['mailSmtpUsername']);
@@ -221,27 +237,18 @@ switch ($action)
         }
         else
         {
-            if(strlen($mailSupportTxt) == 4)
+            if (!CATSUtility::changeConfigSetting(array(
+                'MAIL_MAILER'    => (string) ($mailSupport === 4 ? 3 : $mailSupport),
+                'MAIL_SMTP_AUTH' => $mailSupport === 4 ? 'true' : 'false',
+                'MAIL_SMTP_HOST' => var_export($mailSmtpHost, true),
+                'MAIL_SMTP_PORT' => (string) $mailSmtpPort,
+                'MAIL_SMTP_USER' => var_export($mailSmtpUsername, true),
+                'MAIL_SMTP_PASS' => var_export($mailSmtpPassword, true)
+            )))
             {
-                $mailSupport = intval(substr($mailSupportTxt, 3, 1));
+                echo '<p class="text-danger">Could not save mail settings. Check config.php permissions and settings.</p>';
+                break;
             }
-
-            if ($mailSupport == 4)
-            {
-                CATSUtility::changeConfigSetting('MAIL_MAILER', '3');
-                CATSUtility::changeConfigSetting('MAIL_SMTP_AUTH', 'true');
-            }
-            else
-            {
-                CATSUtility::changeConfigSetting('MAIL_MAILER', sprintf('%d', $mailSupport));
-                CATSUtility::changeConfigSetting('MAIL_SMTP_AUTH', 'false');
-            }
-
-            CATSUtility::changeConfigSetting('MAIL_SENDMAIL_PATH', var_export($mailSendmailPath, true));
-            CATSUtility::changeConfigSetting('MAIL_SMTP_HOST', var_export($mailSmtpHost, true));
-            CATSUtility::changeConfigSetting('MAIL_SMTP_PORT', sprintf('%d', $mailSmtpPort));
-            CATSUtility::changeConfigSetting('MAIL_SMTP_USER', var_export($mailSmtpUsername, true));
-            CATSUtility::changeConfigSetting('MAIL_SMTP_PASS', var_export($mailSmtpPassword, true));
 
             @session_name(CATS_SESSION_NAME);
             session_start();
@@ -320,148 +327,88 @@ switch ($action)
             break;
 
     case 'resumeParsing':
-        echo '<script type="text/javascript">setActiveStep(4);</script>';
-
-        include_once(LEGACY_ROOT . '/lib/SystemUtility.php');
-
-        if (ANTIWORD_PATH == '')
-        {
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'docEnabled\').checked = false;
-                    document.getElementById(\'docExecutable\').disabled = true;
-                    document.getElementById(\'docExecutable\').value = \'\';
-                    document.getElementById(\'docExecutableOrg\').value = \'\';
-                </script>';
-        }
-        else
-        {
-            $antiwordWithSlashes = str_replace('\\', '\\\\', ANTIWORD_PATH);
-
-            /* Change Windows default command to UNIX default command hack. */
-            if (strpos(strtolower($antiwordWithSlashes), "c:\\") === 0 && !SystemUtility::isWindows())
-            {
-                $antiwordWithSlashes = '/usr/bin/antiword';
-            }
-
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'docEnabled\').checked = true;
-                    document.getElementById(\'docExecutable\').disabled = false;
-                    document.getElementById(\'docExecutable\').value = \'' . $antiwordWithSlashes . '\';
-                    document.getElementById(\'docExecutableOrg\').value = \'' . $antiwordWithSlashes . '\';
-                </script>';
-        }
-
-        if (PDFTOTEXT_PATH == '')
-        {
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'pdfEnabled\').checked = false;
-                    document.getElementById(\'pdfExecutable\').disabled = true;
-                    document.getElementById(\'pdfExecutable\').value = \'\';
-                    document.getElementById(\'pdfExecutableOrg\').value = \'\';
-                </script>';
-        }
-        else
-        {
-            $pdftotextWithSlashes = str_replace('\\', '\\\\', PDFTOTEXT_PATH);
-
-            /* Change Windows default command to UNIX default command hack. */
-            if (strpos(strtolower($pdftotextWithSlashes), "c:\\") === 0 && !SystemUtility::isWindows())
-            {
-                $pdftotextWithSlashes = '/usr/bin/pdftotext';
-            }
-
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'pdfEnabled\').checked = true;
-                    document.getElementById(\'pdfExecutable\').disabled = false;
-                    document.getElementById(\'pdfExecutable\').value = \'' . $pdftotextWithSlashes . '\';
-                    document.getElementById(\'pdfExecutableOrg\').value = \'' . $pdftotextWithSlashes . '\';
-                </script>';
-        }
-
-        if (HTML2TEXT_PATH == '')
-        {
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'htmlEnabled\').checked = false;
-                    document.getElementById(\'htmlExecutable\').disabled = true;
-                    document.getElementById(\'htmlExecutable\').value = \'\';
-                    document.getElementById(\'htmlExecutableOrg\').value = \'\';
-                </script>';
-        }
-        else
-        {
-            $html2textWithSlashes = str_replace('\\', '\\\\', HTML2TEXT_PATH);
-
-            /* Change Windows default command to UNIX default command hack. */
-            if (strpos(strtolower($html2textWithSlashes), "c:\\") === 0 && !SystemUtility::isWindows())
-            {
-                $html2textWithSlashes = '/usr/bin/html2text';
-            }
-
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'htmlEnabled\').checked = true;
-                    document.getElementById(\'htmlExecutable\').disabled = false;
-                    document.getElementById(\'htmlExecutable\').value = \'' . $html2textWithSlashes . '\';
-                    document.getElementById(\'htmlExecutableOrg\').value = \'' . $html2textWithSlashes . '\';
-                </script>';
-        }
-
-        if (UNRTF_PATH == '')
-        {
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'rtfEnabled\').checked = false;
-                    document.getElementById(\'rtfExecutable\').disabled = true;
-                    document.getElementById(\'rtfExecutable\').value = \'\';
-                    document.getElementById(\'rtfExecutableOrg\').value = \'\';
-                </script>';
-        }
-        else
-        {
-            $unrtfWithSlashes = str_replace('\\', '\\\\', UNRTF_PATH);
-
-            /* Change Windows default command to UNIX default command hack. */
-            if (strpos(strtolower($unrtfWithSlashes), "c:\\") === 0 && !SystemUtility::isWindows())
-            {
-                $unrtfWithSlashes = '/usr/bin/unrtf';
-            }
-
-            echo '
-                <script type="text/javascript">
-                    document.getElementById(\'rtfEnabled\').checked = true;
-                    document.getElementById(\'rtfExecutable\').disabled = false;
-                    document.getElementById(\'rtfExecutable\').value = \'' . $unrtfWithSlashes . '\';
-                    document.getElementById(\'rtfExecutableOrg\').value = \'' . $unrtfWithSlashes . '\';
-                </script>';
-        }
-
-        echo '<script type="text/javascript">showTextBlock(\'resumeParsing\');</script>';
-        break;
-
     case 'testResumeParsing':
-        echo '
-            <script type="text/javascript">
+        $parsers = array(
+            'doc'  => array('ANTIWORD_PATH', 'antiword'),
+            'pdf'  => array('PDFTOTEXT_PATH', 'pdftotext'),
+            'html' => array('HTML2TEXT_PATH', 'html2text'),
+            'rtf'  => array('UNRTF_PATH', 'unrtf')
+        );
+        $settings = array();
+        $renderPaths = array();
+        $windows = SystemUtility::isWindows();
+
+        foreach ($parsers as $field => list($setting, $program))
+        {
+            $configured = constant($setting);
+            $trusted = is_string($configured) ? $configured : '';
+            $enabled = $trusted !== '';
+
+            /* Only the host's configuration and standard package locations
+             * can supply executables. The installer can enable or disable them.
+             */
+            if ($trusted === '' || str_starts_with($trusted, '\\path\\to\\') ||
+                (!$windows && preg_match('~^[A-Za-z]:[\\\\/]~', $trusted)))
+            {
+                $trusted = '';
+                if (!$windows)
+                {
+                    foreach (array('/usr/bin/', '/usr/local/bin/') as $directory)
+                    {
+                        if (is_file($directory . $program) && is_executable($directory . $program))
+                        {
+                            $trusted = $directory . $program;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($action === 'resumeParsing')
+            {
+                $renderPaths[$field] = array($trusted, $enabled && $trusted !== '');
+                continue;
+            }
+
+            $submitted = $_POST[$field . 'Executable'] ?? null;
+            if ($submitted !== '' &&
+                (!is_string($submitted) || $submitted !== $trusted ||
+                 str_contains($submitted, "\0") ||
+                 !is_file($submitted) || !is_executable($submitted) ||
+                 ($windows && strcasecmp(pathinfo($submitted, PATHINFO_EXTENSION), 'exe') !== 0)))
+            {
+                echo '<p class="text-danger">Select an installed parser or leave it disabled. ',
+                     'Set custom executable paths in config.php.</p>';
+                break 2;
+            }
+            $settings[$setting] = var_export($submitted, true);
+        }
+
+        if ($action === 'resumeParsing')
+        {
+            echo '<script type="text/javascript">setActiveStep(4);';
+            foreach ($renderPaths as $field => list($trusted, $enabled))
+            {
+                echo "document.getElementById('", $field, "Enabled').checked = ", json_encode($enabled), ";",
+                     "document.getElementById('", $field, "Executable').disabled = ", json_encode(!$enabled), ";",
+                     "document.getElementById('", $field, "Executable').value = ", Template::escapeJs($enabled ? $trusted : ''), ";",
+                     "document.getElementById('", $field, "ExecutableOrg').value = ", Template::escapeJs($trusted), ";";
+            }
+            echo 'showTextBlock(\'resumeParsing\');</script>';
+        }
+        else
+        {
+            if (!CATSUtility::changeConfigSetting($settings))
+            {
+                echo '<p class="text-danger">Could not save parser settings. Check config.php permissions and settings.</p>';
+                break;
+            }
+
+            echo '<script type="text/javascript">
                 showTextBlock(\'resumeParsing\');
                 Installpage_append(\'a=testResumeParsing2\', \'Please wait while your settings are tested...\');
             </script>';
-
-        $antiwordPath = $_REQUEST['docExecutable'];
-        CATSUtility::changeConfigSetting('ANTIWORD_PATH', var_export($antiwordPath, true));
-
-        $pdftotextPath = $_REQUEST['pdfExecutable'];
-        CATSUtility::changeConfigSetting('PDFTOTEXT_PATH', var_export($pdftotextPath, true));
-
-        $html2textPath = $_REQUEST['htmlExecutable'];
-        CATSUtility::changeConfigSetting('HTML2TEXT_PATH', var_export($html2textPath, true));
-
-        $unrtfPath = $_REQUEST['rtfExecutable'];
-        CATSUtility::changeConfigSetting('UNRTF_PATH', var_export($unrtfPath, true));
-
+        }
         break;
 
     case 'testResumeParsing2':
@@ -508,14 +455,13 @@ switch ($action)
         /* Detect date format preferences. */
         $record = MySQLGetAssoc('SELECT date_format_ddmmyy FROM site LIMIT 1', true);
 
-        if (!isset($record['date_format_ddmmyy']) || $record['date_format_ddmmyy'] == 0)
-        {
-            echo 'document.getElementById(\'dateFormat\').value = \'mdy\';';
-        }
-        else
-        {
-            echo 'document.getElementById(\'dateFormat\').value = \'dmy\';';
-        }
+        $dateFormatValues = array(
+            DATE_FORMAT_MMDDYY   => 'mdy',
+            DATE_FORMAT_DDMMYY   => 'dmy',
+            DATE_FORMAT_YYYYMMDD => 'ymd'
+        );
+        $dateFormat = DateUtility::getDateFormatFromSiteValue($record['date_format_ddmmyy'] ?? 0);
+        echo 'document.getElementById(\'dateFormat\').value = \'' . $dateFormatValues[$dateFormat] . '\';';
 
         /* Detect default phone country calling code. */
         $defaultPhoneCountryCodeDigits = '';
@@ -916,11 +862,14 @@ switch ($action)
     case 'maintComplete':
         MySQLConnect();
 
-        // FIXME: Make sure we have permissions to create INSTALL_BLOCK.
-        file_put_contents(
-            'INSTALL_BLOCK',
+        if (@file_put_contents(
+            LEGACY_ROOT . '/INSTALL_BLOCK',
             'This file prevents the installer from running. Remove this file to edit or reset your CATS installation.'
-        );
+        ) === false)
+        {
+            echo '<p class="text-danger">Could not lock the installer. Check that the web server can write to the OpenCATS directory and retry.</p>';
+            break;
+        }
 
         @session_name(CATS_SESSION_NAME);
         session_start();
@@ -946,16 +895,12 @@ switch ($action)
          * (rows don't exist in schema till now.)
          */
 
-        $dateFormat = $_SESSION['dateFormatInstaller'];
+        $dateFormat = DateUtility::getDateFormatFromFormValue($_SESSION['dateFormatInstaller']);
 
-        if ($dateFormat == 'mdy')
-        {
-            MySQLQuery('UPDATE site SET date_format_ddmmyy = 0');
-        }
-        else
-        {
-            MySQLQuery('UPDATE site SET date_format_ddmmyy = 1');
-        }
+        MySQLQuery(sprintf(
+            'UPDATE site SET date_format_ddmmyy = %d',
+            DateUtility::getSiteValueFromDateFormat($dateFormat)
+        ));
 
         $timeFormat = isset($_SESSION['timeFormatInstaller']) ? $_SESSION['timeFormatInstaller'] : '12';
         MySQLQuery('UPDATE site SET time_format_24 = ' . ($timeFormat === '24' ? 1 : 0));

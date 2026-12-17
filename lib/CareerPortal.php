@@ -301,7 +301,7 @@ class CareerPortalSettings
             $this->_db->makeQueryString($template)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**

@@ -28,8 +28,8 @@ function AddressParser_parse(editBoxID, mode, indicatorID, arrowButtonID)
 
     /* Build HTTP POST data. */
     var POSTData = "";
-    POSTData += "&addressBlock=" + urlEncode(editBox.value);
-    POSTData += "&mode=" + urlEncode(mode);
+    POSTData += "&addressBlock=" + encodeURIComponent(editBox.value);
+    POSTData += "&mode=" + encodeURIComponent(mode);
 
     /* Anonymous callback function triggered when HTTP response is received. */
     var callBack = function ()

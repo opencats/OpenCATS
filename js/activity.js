@@ -504,19 +504,20 @@ function Activity_submitEditedEntry(notes, date, hour, minute, ampm,
         /* Replace the text inside the "Regarding" TD. */
         if (regardingTD.firstChild && regardingNode.firstChild)
         {
-            regardingTD.innerHTML = regardingNode.firstChild.nodeValue;
+            regardingTD.textContent = regardingNode.firstChild.nodeValue;
         }
 
         /* Replace the text inside the notes text span. */
         if (notesTD.firstChild && notesNode.firstChild)
         {
-            notesTD.innerHTML = notesNode.firstChild.nodeValue;
+            notesTD.textContent = notesNode.firstChild.nodeValue;
+            notesTD.style.whiteSpace = "pre-line";
         }
         
         /* Replace the text inside the notes text span. */
         if (dateTD.firstChild && dateNode.firstChild)
         {
-            dateTD.innerHTML = dateNode.firstChild.nodeValue;
+            dateTD.textContent = dateNode.firstChild.nodeValue;
         }        
 
         /* Re-enable the activity entry's action icons. */

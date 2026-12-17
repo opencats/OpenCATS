@@ -999,7 +999,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -1022,7 +1022,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -1064,7 +1064,7 @@ class JobOrders
             $this->_db->makeQueryInteger($jobOrderID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     public function checkOpenings($regardingID)
@@ -1187,7 +1187,7 @@ class JobOrdersDataGrid extends DataGrid
 
             'Department' =>           array('select'   => 'company_department.name AS department',
                                       'join'           => 'LEFT JOIN company_department ON company_department.company_department_id = joborder.company_department_id',
-                                      'pagerRender'    => 'return $rsData[\'department\'];',
+                                      'pagerRender'    => 'return Template::escapeHtml($rsData[\'department\']);',
                                       'sortableColumn' => 'department',
                                       'pagerWidth'     => 95,
                                       'pagerOptional'  => true,
@@ -1195,7 +1195,7 @@ class JobOrdersDataGrid extends DataGrid
                                       'filter'         => 'company_department.name'),
 
             'Type' =>           array('select'         => 'joborder.type AS type',
-                                      'pagerRender'    => 'return $rsData[\'type\'];',
+                                      'pagerRender'    => 'return Template::escapeHtml($rsData[\'type\']);',
                                       'sortableColumn' => 'type',
                                       'pagerWidth'     => 45,
                                       'pagerOptional'  => true,
@@ -1204,7 +1204,7 @@ class JobOrdersDataGrid extends DataGrid
                                       'filter'         => 'joborder.type'),
 
             'Status' =>         array('select'         => 'joborder.status AS status',
-                                      'pagerRender'    => 'return $rsData[\'status\'];',
+                                      'pagerRender'    => 'return Template::escapeHtml($rsData[\'status\']);',
                                       'exportRender'   => 'return $rsData[\'status\'];',
                                       'sortableColumn' => 'status',
                                       'pagerWidth'     => 45,
@@ -1318,7 +1318,7 @@ class JobOrdersDataGrid extends DataGrid
                                                    'owner_user.last_name AS ownerLastName,' .
                                                    'CONCAT(owner_user.last_name, owner_user.first_name) AS ownerSort',
                                      'join'     => 'LEFT JOIN user AS owner_user ON joborder.owner = owner_user.user_id',
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'ownerFirstName\'] . " " .$rsData[\'ownerLastName\'];',
                                      'sortableColumn'     => 'ownerSort',
                                      'pagerWidth'    => 75,
@@ -1329,7 +1329,7 @@ class JobOrdersDataGrid extends DataGrid
                                                    'recruiter_user.last_name AS recruiterLastName,' .
                                                    'CONCAT(recruiter_user.last_name, recruiter_user.first_name) AS recruiterSort',
                                      'join'     => 'LEFT JOIN user AS recruiter_user ON joborder.recruiter = recruiter_user.user_id',
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'recruiterFirstName\'], $rsData[\'recruiterLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'recruiterFirstName\'], $rsData[\'recruiterLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'recruiterFirstName\'] . " " .$rsData[\'recruiterLastName\'];',
                                      'sortableColumn'     => 'recruiterSort',
                                      'pagerWidth'    => 75,
@@ -1340,7 +1340,7 @@ class JobOrdersDataGrid extends DataGrid
                                                    'contact.last_name AS contactLastName,' .
                                                    'CONCAT(contact.last_name, contact.first_name) AS contactSort,' .
                                                    'contact.contact_id AS contactID',
-                                     'pagerRender'      => 'return \'<a href="'.CATSUtility::getIndexName().'?m=contacts&amp;a=show&amp;contactID=\'.$rsData[\'contactID\'].\'">\'.StringUtility::makeInitialName($rsData[\'contactFirstName\'], $rsData[\'contactLastName\'], false, LAST_NAME_MAXLEN).\'</a>\';',
+                                     'pagerRender'      => 'return \'<a href="'.CATSUtility::getIndexName().'?m=contacts&amp;a=show&amp;contactID=\'.$rsData[\'contactID\'].\'">\'.Template::escapeHtml(StringUtility::makeInitialName($rsData[\'contactFirstName\'], $rsData[\'contactLastName\'], false, LAST_NAME_MAXLEN)).\'</a>\';',
                                      'exportRender'     => 'return $rsData[\'contactFirstName\'] . " " .$rsData[\'contactLastName\'];',
                                      'sortableColumn'     => 'contactSort',
                                      'pagerWidth'    => 75,
@@ -1348,7 +1348,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filter'         => 'CONCAT(contact.first_name, contact.last_name)'),
 
             'Contact Phone' => array('select'   => 'contact.phone_work AS contactPhone',
-                                     'pagerRender'      => 'return $rsData[\'contactPhone\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'contactPhone\']);',
                                      'exportRender'     => 'return $rsData[\'contactPhone\'];',
                                      'sortableColumn'     => 'contactPhone',
                                      'pagerWidth'    => 85,
@@ -1356,7 +1356,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filter'         => 'contact.phone_work'),
 
             'City'          => array('select'   => 'joborder.city AS locationCity',
-                                     'pagerRender'      => 'return $rsData[\'locationCity\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'locationCity\']);',
                                      'exportRender'     => 'return $rsData[\'locationCity\'];',
                                      'sortableColumn'     => 'locationCity',
                                      'pagerWidth'    => 65,
@@ -1364,7 +1364,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filter'         => 'joborder.city'),
 
             'State'          => array('select'   => 'joborder.state AS locationState',
-                                     'pagerRender'      => 'return $rsData[\'locationState\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'locationState\']);',
                                      'exportRender'     => 'return $rsData[\'locationState\'];',
                                      'sortableColumn'     => 'locationState',
                                      'pagerWidth'    => 65,
@@ -1372,7 +1372,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filter'         => 'joborder.state'),
 
             'Max Rate'          => array('select'   => 'joborder.rate_max AS maxRate',
-                                     'pagerRender'      => 'return $rsData[\'maxRate\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'maxRate\']);',
                                      'exportRender'     => 'return $rsData[\'maxRate\'];',
                                      'sortableColumn'     => 'maxRate',
                                      'pagerWidth'    => 85,
@@ -1381,7 +1381,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filterTypes'   => '===>=<'),
 
             'Salary'          => array('select'   => 'joborder.salary AS salary',
-                                     'pagerRender'      => 'return $rsData[\'salary\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'salary\']);',
                                      'exportRender'     => 'return $rsData[\'salary\'];',
                                      'sortableColumn'     => 'salary',
                                      'pagerWidth'    => 85,
@@ -1390,7 +1390,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filterTypes'   => '===>=<'),
 
             'Duration'          => array('select'   => 'joborder.duration AS duration',
-                                     'pagerRender'      => 'return $rsData[\'duration\'];',
+                                     'pagerRender'      => 'return Template::escapeHtml($rsData[\'duration\']);',
                                      'exportRender'     => 'return $rsData[\'duration\'];',
                                      'sortableColumn'     => 'duration',
                                      'pagerWidth'    => 85,
@@ -1408,6 +1408,7 @@ class JobOrdersDataGrid extends DataGrid
                                      'filterTypes'   => '===>=<'),
 
             'Misc Notes' =>    array('select'  => 'joborder.notes AS notes',
+                                     'pagerRender'    => 'return CATSUtility::sanitizeHtmlAllowlist($rsData[\'notes\']);',
                                      'sortableColumn'    => 'notes',
                                      'pagerWidth'   => 300,
                                      'filter'         => 'joborder.notes'),

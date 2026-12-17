@@ -56,12 +56,14 @@ class DocumentToText
         $this->_rawOutput   = '';
         $this->_fileName    = $fileName;
 
+        $absoluteFilename = realpath($fileName);
+
         /* If we are trying to parse a DOC file, is it really a DOC file or is
          * it an RTF file?
          */
-        if ($documentType == DOCUMENT_TYPE_DOC)
+        if ($documentType == DOCUMENT_TYPE_DOC && $absoluteFilename !== false)
         {
-            $handle = @fopen(realpath($fileName), 'r');
+            $handle = @fopen($absoluteFilename, 'r');
             if ($handle)
             {
                 $header = fread($handle, 5);
@@ -74,10 +76,7 @@ class DocumentToText
             }
         }
         
-        /* Find the absolute path to the filename and escape it for use in a
-         * system command.
-         */
-        $escapedFilename = escapeshellarg(realpath($fileName));
+        $inputFile = null;
 
         /* Use different methods to extract text depending on the type of document. */
         switch ($documentType)
@@ -89,9 +88,9 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $command = '"'. ANTIWORD_PATH . '" -m ' . ANTIWORD_MAP . ' '
-                    . $escapedFilename;
+                $nativeEncoding = strcasecmp(basename(ANTIWORD_MAP), 'UTF-8.txt') === 0
+                    ? 'UTF-8' : 'ISO-8859-1';
+                $command = array(ANTIWORD_PATH, '-m', ANTIWORD_MAP, $absoluteFilename);
                 break;
 
             case DOCUMENT_TYPE_PDF:
@@ -101,9 +100,8 @@ class DocumentToText
                     return false;
                 }
 
-                $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
-                $command = '"'. PDFTOTEXT_PATH . '" -layout ' . $escapedFilename . ' -';
+                $nativeEncoding = 'UTF-8';
+                $command = array(PDFTOTEXT_PATH, '-layout', '-enc', 'UTF-8', $absoluteFilename, '-');
                 break;
 
             case DOCUMENT_TYPE_HTML:
@@ -114,23 +112,23 @@ class DocumentToText
                 }
 
                 $nativeEncoding = 'ISO-8859-1';
-                $convertEncoding = false;
                 
+                $command = array(HTML2TEXT_PATH, '-nobs');
                 if (SystemUtility::isWindows())
                 {
-                    $command = 'TYPE ' . $escapedFilename . ' | "'. HTML2TEXT_PATH . '" -nobs ';
+                    $inputFile = $absoluteFilename;
                 }
                 else
                 {
-                    $command = '"'. HTML2TEXT_PATH . '" -nobs ' . $escapedFilename;
-                }                
+                    $command[] = $absoluteFilename;
+                }
                 break;
 
             case DOCUMENT_TYPE_TEXT:
                 return $this->_readTextFile($fileName);
                 break;
 
-            case DOCUMENT_TYPE_RTF;
+            case DOCUMENT_TYPE_RTF:
                 $this->_rawOutput = $this->rtf2text($fileName);
                 if ($this->_rawOutput == null)
                 {
@@ -142,7 +140,7 @@ class DocumentToText
                 break;
 
             case DOCUMENT_TYPE_ODT:
-                $this->_rawOutput = $this->odt2text($filename);
+                $this->_rawOutput = $this->odt2text($fileName);
                 if ( $this->_rawOutput == null )
                 {
                     return false;
@@ -172,8 +170,19 @@ class DocumentToText
                 break;
         }
 
+        if ($absoluteFilename === false || !is_file($absoluteFilename))
+        {
+            $this->_setError('The document does not exist.');
+            return false;
+        }
+
         /* Run the text converter. */
-        $commandResult = $this->_executeCommand($command);
+        $commandResult = $this->_executeCommand($command, $inputFile);
+        if ($commandResult === false)
+        {
+            $this->_setError('Could not start the document converter.');
+            return false;
+        }
 
         /* Store the return code for getReturnCode(). */
         $this->_returnCode = $commandResult['returnCode'];
@@ -185,12 +194,16 @@ class DocumentToText
         );
         $this->_rawOutput = implode("\n", $commandResult['output']);
 
-        /* Fix encoding issues. */
-        if ($nativeEncoding == 'ISO-8859-1' && function_exists('iconv'))
-        {   
-            $this->_rawOutput = iconv(
-                $nativeEncoding, 'UTF-8', $this->_rawOutput
+        /* Antiword output follows the configured map, even if its bytes are valid UTF-8. */
+        $convertEncoding = $documentType == DOCUMENT_TYPE_DOC
+            ? $nativeEncoding !== 'UTF-8'
+            : !mb_check_encoding($this->_rawOutput, 'UTF-8');
+        if ($convertEncoding)
+        {
+            $this->_rawOutput = mb_convert_encoding(
+                $this->_rawOutput, 'UTF-8', $nativeEncoding
             );
+            $commandResult['output'] = explode("\n", $this->_rawOutput);
         }
 
         /* If command returned non-zero or output is not an array, assume
@@ -318,49 +331,54 @@ class DocumentToText
     }
 
     /**
-     * Executes a shell command in a platform-independent way and returns the
-     * results in an array containing the exact system command executed, the
-     * raw output of that command, and the command's return code.
+     * Runs a document converter directly and reads its output and exit code.
      *
-     * @param string command to execute
-     * @return array command results
+     * @param array executable path and arguments
+     * @param string|null file to read as standard input
+     * @return array|false command results
      */
-    private function _executeCommand($command)
+    private function _executeCommand($command, $inputFile)
     {
-        /* Running on Windows? */
-        if (SystemUtility::isWindows())
+        $executable = $command[0];
+        if (!is_string($executable) || str_contains($executable, "\0") ||
+            !is_file($executable) || !is_executable($executable) ||
+            (SystemUtility::isWindows() && strcasecmp(pathinfo($executable, PATHINFO_EXTENSION), 'exe') !== 0) ||
+            !function_exists('proc_open'))
         {
-            /* Generate a random temp file name. */
-            $tempFile = sprintf(
-                '%s/%s.txt',
-                realpath(CATS_TEMP_DIR),
-                FileUtility::makeRandomFilename()
-            );
-
-            /* Create a new COM Windows Scripting Host Shell object. */
-            $WSHShell = new COM('WScript.Shell');
-
-            /* Build the command to execute. */
-            $command = sprintf(
-                'cmd.exe /C "%s > "%s""', $command, $tempFile
-            );
-
-            /* Execute the command via the Windows Scripting Host Shell. */
-            $returnCode = $WSHShell->Run($command, 0, true);
-
-            /* Grab the contents of the temporary file and remove it. */
-            $output = file($tempFile);
-            @unlink($tempFile);
+            return false;
         }
-        else
+
+        /* Resolve the directory without following the executable's symlink.
+         * Some tools choose their behavior using the executable name.
+         */
+        $directory = realpath(dirname($executable));
+        if ($directory === false)
         {
-            @exec($command, $output, $returnCode);
+            return false;
         }
+        $command[0] = $directory . DIRECTORY_SEPARATOR . basename($executable);
+
+        $descriptors = array(1 => array('pipe', 'w'));
+        if ($inputFile !== null)
+        {
+            $descriptors[0] = array('file', $inputFile, 'rb');
+        }
+        $process = @proc_open($command, $descriptors, $pipes);
+        if ($process === false)
+        {
+            return false;
+        }
+
+        $output = array();
+        while (($line = fgets($pipes[1])) !== false)
+        {
+            $output[] = $line;
+        }
+        fclose($pipes[1]);
 
         return array(
-            'command'    => $command,
             'output'     => $output,
-            'returnCode' => $returnCode
+            'returnCode' => proc_close($process)
         );
     }
 
@@ -394,15 +412,14 @@ class DocumentToText
                 libxml_disable_entity_loader(true);
                 $xml = new DOMDocument();
                 $xml->loadXML($data, LIBXML_NOENT | LIBXML_XINCLUDE | LIBXML_NOERROR | LIBXML_NOWARNING);
+                $xml->encoding = 'UTF-8';
                 $raw_text = $xml->saveXML();
                 // We need to add a space where end-of-line and end-of-paragraphs present 
                 $raw_text_patched = str_replace(
                         array('<w:br/>', '</w:p>', '<text:line-break', '<text:p'),
                         array("\n<w:br/>", "\n</w:p>", "\n<text:line-break", "\n<text:p"), $raw_text);
                 // Return data without XML formatting tags
-                return mb_convert_encoding(
-                    strip_tags($raw_text_patched), 'UTF-8', 'ISO-8859-1'
-                );
+                return strip_tags($raw_text_patched);
             }
             $zip->close();
         }

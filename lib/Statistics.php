@@ -936,6 +936,9 @@ class Statistics
         $criterion = $this->makePeriodCriterion(
             'candidate_joborder_status_history.date', $period
         );
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
 
         $sql = sprintf(
             "SELECT
@@ -954,18 +957,22 @@ class Statistics
             LEFT OUTER JOIN candidate_joborder_status_history
                 ON candidate_joborder_status_history.joborder_id = joborder.joborder_id
                 %s
+            LEFT JOIN candidate
+                ON candidate.candidate_id = candidate_joborder_status_history.candidate_id
             LEFT JOIN company
                 ON company.company_id = joborder.company_id
             LEFT JOIN user AS owner_user
                 ON owner_user.user_id = joborder.owner
             WHERE
                 joborder.status IN %s
+            %s
             GROUP BY
                 jobOrderID
             HAVING
                 submittedCount > 0",
             $criterion,
-            JobOrderStatuses::getStatisticsStatusSQL()
+            JobOrderStatuses::getStatisticsStatusSQL(),
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -983,6 +990,9 @@ class Statistics
         $criterion = $this->makePeriodCriterion(
             'candidate_joborder_status_history.date', $period
         );
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
 
         $sql = sprintf(
             "SELECT
@@ -1013,11 +1023,13 @@ class Statistics
             AND
                 candidate_joborder_status_history.status_to = 400
             %s
+            %s
             ORDER BY
                 candidate.last_name ASC,
                 candidate.first_name ASC",
             $jobOrderID,
-            $criterion
+            $criterion,
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -1034,6 +1046,9 @@ class Statistics
         $criterion = $this->makePeriodCriterion(
             'candidate_joborder_status_history.date', $period
         );
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
 
         $sql = sprintf(
             "SELECT
@@ -1052,18 +1067,22 @@ class Statistics
             LEFT OUTER JOIN candidate_joborder_status_history
                 ON candidate_joborder_status_history.joborder_id = joborder.joborder_id
                 %s
+            LEFT JOIN candidate
+                ON candidate.candidate_id = candidate_joborder_status_history.candidate_id
             LEFT JOIN company
                 ON company.company_id = joborder.company_id
             LEFT JOIN user AS owner_user
                 ON owner_user.user_id = joborder.owner
             WHERE
                 joborder.status IN %s
+            %s
             GROUP BY
                 jobOrderID
             HAVING
                 submittedCount > 0",
             $criterion,
-            JobOrderStatuses::getStatisticsStatusSQL()
+            JobOrderStatuses::getStatisticsStatusSQL(),
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -1081,6 +1100,9 @@ class Statistics
         $criterion = $this->makePeriodCriterion(
             'candidate_joborder_status_history.date', $period
         );
+        $adminHiddenCriterion = $_SESSION['CATS']->getAccessLevel('candidates.hidden') < ACCESS_LEVEL_SA
+            ? 'AND (candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)'
+            : '';
 
         $sql = sprintf(
             "SELECT
@@ -1111,11 +1133,13 @@ class Statistics
             AND
                 candidate_joborder_status_history.status_to = 800
             %s
+            %s
             ORDER BY
                 candidate.last_name ASC,
                 candidate.first_name ASC",
             $jobOrderID,
-            $criterion
+            $criterion,
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);

@@ -36,21 +36,19 @@ if (empty($locationArray))
 
 /* Get departments. */
 $departmentsRS = $companies->getDepartments($companyID);
-$departmentsString = htmlspecialchars(
-    ListEditor::getStringFromList($departmentsRS, 'name')
-);
+$departmentsString = ListEditor::getStringFromList($departmentsRS, 'name');
 
 /* Send back the XML data. */
 $interface->outputXMLPage(
     "<data>\n" .
     "    <errorcode>0</errorcode>\n" .
     "    <errormessage></errormessage>\n" .
-    "    <address>"     . $locationArray['address'] . "</address>\n" .
-    "    <city>"        . $locationArray['city'] . "</city>\n" .
-    "    <state>"       . $locationArray['state'] . "</state>\n" .
-    "    <zip>"         . $locationArray['zip'] . "</zip>\n" .
-    "    <country>"     . $locationArray['country'] . "</country>\n" .
-    "    <departments>" . $departmentsString . "</departments>\n" .
+    "    <address>"     . htmlspecialchars((string) $locationArray['address'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</address>\n" .
+    "    <city>"        . htmlspecialchars((string) $locationArray['city'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</city>\n" .
+    "    <state>"       . htmlspecialchars((string) $locationArray['state'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</state>\n" .
+    "    <zip>"         . htmlspecialchars((string) $locationArray['zip'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</zip>\n" .
+    "    <country>"     . htmlspecialchars((string) $locationArray['country'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</country>\n" .
+    "    <departments>" . htmlspecialchars((string) $departmentsString, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</departments>\n" .
     "</data>\n"
 );
 

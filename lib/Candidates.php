@@ -232,10 +232,10 @@ class Candidates
      * @param string Misc. candidate notes.
      * @param string Candidate's personal web site.
      * @param integer Owner user ID.
-     * @param string EEO gender, or '' to not specify.
-     * @param string EEO gender, or '' to not specify.
-     * @param string EEO veteran status, or '' to not specify.
-     * @param string EEO disability status, or '' to not specify.
+     * @param string|null EEO gender, or null to preserve the stored value.
+     * @param string|null EEO ethnicity, or null to preserve the stored value.
+     * @param string|null EEO veteran status, or null to preserve the stored value.
+     * @param string|null EEO disability status, or null to preserve the stored value.
      * @return boolean True if successful; false otherwise.
      */
     public function update($candidateID, $isActive, $firstName, $middleName, $lastName,
@@ -243,7 +243,7 @@ class Candidates
         $city, $state, $zip, $source, $keySkills, $dateAvailable,
         $currentEmployer, $canRelocate, $currentPay, $desiredPay,
         $notes, $webSite, $bestTimeToCall, $owner, $isHot, $email, $emailAddress,
-        $gender = '', $race = '', $veteran = '', $disability = '', $country = false)
+        $gender = null, $race = null, $veteran = null, $disability = null, $country = false)
     {
         if ($country === false)
         {
@@ -255,6 +255,24 @@ class Candidates
                 ",\n                country               = %s,\n",
                 $this->_db->makeQueryStringOrNULL($country)
             );
+        }
+
+        $eeoSQL = '';
+        if ($race !== null)
+        {
+            $eeoSQL .= ', eeo_ethnic_type_id = ' . $this->_db->makeQueryInteger($race);
+        }
+        if ($veteran !== null)
+        {
+            $eeoSQL .= ', eeo_veteran_type_id = ' . $this->_db->makeQueryInteger($veteran);
+        }
+        if ($disability !== null)
+        {
+            $eeoSQL .= ', eeo_disability_status = ' . $this->_db->makeQueryString($disability);
+        }
+        if ($gender !== null)
+        {
+            $eeoSQL .= ', eeo_gender = ' . $this->_db->makeQueryString($gender);
         }
 
         $sql = sprintf(
@@ -287,11 +305,7 @@ class Candidates
                 web_site              = %s,
                 best_time_to_call     = %s,
                 owner                 = %s,
-                date_modified         = NOW(),
-                eeo_ethnic_type_id    = %s,
-                eeo_veteran_type_id   = %s,
-                eeo_disability_status = %s,
-                eeo_gender            = %s
+                date_modified         = NOW()%s
             WHERE
                 candidate_id = %s",
             ($isActive ? '1' : '0'),
@@ -321,10 +335,7 @@ class Candidates
             $this->_db->makeQueryString($webSite),
             $this->_db->makeQueryString($bestTimeToCall),
             $this->_db->makeQueryInteger($owner),
-            $this->_db->makeQueryInteger($race),
-            $this->_db->makeQueryInteger($veteran),
-            $this->_db->makeQueryString($disability),
-            $this->_db->makeQueryString($gender),
+            $eeoSQL,
             $this->_db->makeQueryInteger($candidateID)
         );
 
@@ -929,11 +940,15 @@ class Candidates
      * for the specified candidate ID.
      *
      * @param integer Candidate ID,
+     * @param boolean Whether to include administratively hidden job orders
      * @return array Multi-dimensional associative result set array of
      *               job orders data, or array() if no records were returned.
      */
-    public function getJobOrdersArray($candidateID)
+    public function getJobOrdersArray($candidateID, $allowAdministrativeHidden = false)
     {
+        $adminHiddenCriterion = $allowAdministrativeHidden
+            ? ''
+            : 'AND (joborder.is_admin_hidden <> 1 OR joborder.is_admin_hidden IS NULL)';
         $sql = sprintf(
             "SELECT
                 joborder.joborder_id AS jobOrderID,
@@ -947,9 +962,11 @@ class Candidates
                 ON joborder.joborder_id = candidate_joborder.joborder_id
             WHERE
                 candidate_joborder.candidate_id = %s
+                %s
             ORDER BY
                 title ASC",
-            $this->_db->makeQueryInteger($candidateID)
+            $this->_db->makeQueryInteger($candidateID),
+            $adminHiddenCriterion
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -974,7 +991,7 @@ class Candidates
             $this->_db->makeQueryInteger($candidateID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     /**
@@ -1122,7 +1139,7 @@ class Candidates
             $this->_db->makeQueryInteger($candidateID)
         );
 
-        return (boolean) $this->_db->query($sql);
+        return (bool) $this->_db->query($sql);
     }
 
     public function checkDuplicity($firstName, $middleName, $lastName, $email1, $email2, $phoneHome, $phoneCell, $phoneWork, $address, $city)
@@ -1539,18 +1556,20 @@ class Candidates
             );
         }
 
-        if (!empty($rs['dateAvailable']))
+        /* dateAvailable was formatted by the query in the session's date format. */
+        $dateFormat = isset($_SESSION['CATS'])
+            ? $_SESSION['CATS']->getDateFormat()
+            : DATE_FORMAT_MMDDYY;
+
+        if (!empty($rs['dateAvailable']) &&
+            DateUtility::validate('-', $rs['dateAvailable'], $dateFormat))
         {
-            $dateParts = explode('-', $rs['dateAvailable']);
+            $dateAvailable = DateUtility::convert(
+                '-', $rs['dateAvailable'], $dateFormat, DATE_FORMAT_YYYYMMDD
+            ) . ' 00:00:00';
 
-            if (count($dateParts) == 3)
-            {
-                $dateAvailable = '20' . $dateParts[2] . '-' .
-                $dateParts[0] . '-' . $dateParts[1] . ' 00:00:00';
-
-                $updates[] = 'date_available = ' .
-                $this->_db->makeQueryString($dateAvailable);
-            }
+            $updates[] = 'date_available = ' .
+            $this->_db->makeQueryString($dateAvailable);
         }
 
         $sql = sprintf(
@@ -2004,29 +2023,24 @@ class CandidatesDataGrid extends DataGrid
                                      'filter'         => 'candidate.notes'),
 
             'Web Site' =>      array('select'  => 'candidate.web_site AS webSite',
-                                     'pagerRender'     => 'return \'<a href="\'.htmlspecialchars($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
+                                     'pagerRender'     => 'return \'<a href="\'.Template::escapeUrl($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';',
                                      'sortableColumn'    => 'webSite',
                                      'pagerWidth'   => 80,
                                      'filter'         => 'candidate.web_site'),
 
             'Key Skills' =>    array('select'  => 'candidate.key_skills AS keySkills',
-                                     'pagerRender' => 'return mb_substr(trim($rsData[\'keySkills\']), 0, 30) . (strlen(trim($rsData[\'keySkills\'])) > 30 ? \'...\' : \'\');',
+                                     'pagerRender' => '$skills = trim((string) $rsData[\'keySkills\']); return Template::escapeHtml(mb_substr($skills, 0, 30) . (strlen($skills) > 30 ? \'...\' : \'\'));',
                                      'sortableColumn'    => 'keySkills',
                                      'pagerWidth'   => 210,
                                      'filter'         => 'candidate.key_skills'),
 
             'Recent Status' => array('select'  => '(
                                                     SELECT
-                                                        CONCAT(
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\',
+                                                        JSON_ARRAY(
                                                             joborder.joborder_id,
-                                                            \'" title="\',
                                                             joborder.title,
-                                                            \' (\',
                                                             company.name,
-                                                            \')">\',
-                                                            candidate_joborder_status.short_description,
-                                                            \'</a>\'
+                                                            candidate_joborder_status.short_description
                                                         )
                                                     FROM
                                                         candidate_joborder
@@ -2044,28 +2058,30 @@ class CandidatesDataGrid extends DataGrid
                                                 ) AS lastStatus
                                                 ',
                                      'sort'    => 'lastStatus',
-                                     'pagerRender'     => 'return $rsData[\'lastStatus\'];',
-                                     'exportRender'     => 'return $rsData[\'lastStatus\'];',
+                                     'pagerRender'     => '
+                                         $recentStatus = json_decode($rsData[\'lastStatus\'] ?? \'null\', true);
+                                         if ($recentStatus === null || in_array(null, $recentStatus, true)) return \'\';
+                                         list($jobOrderID, $title, $company, $status) = $recentStatus;
+                                         return \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\'
+                                             . (int) $jobOrderID . \'" title="\' . Template::escapeAttr($title . \' (\' . $company . \')\')
+                                             . \'">\' . Template::escapeHtml($status) . \'</a>\';',
                                      'pagerWidth'   => 140,
                                      'exportable' => false,
-                                     'filterHaving'  => 'lastStatus',
+                                     'filterHaving'  => 'CONCAT(
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[1]\')), \' (\',
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[2]\')), \') \',
+                                         JSON_UNQUOTE(JSON_EXTRACT(lastStatus, \'$[3]\'))
+                                     )',
                                      'filterTypes'   => '=~'),
 
             'Recent Status (Extended)' => array('select'  => '(
                                                     SELECT
-                                                        CONCAT(
+                                                        JSON_ARRAY(
                                                             candidate_joborder_status.short_description,
-                                                            \'<br />\',
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=companies&amp;a=show&amp;companyID=\',
-                                                            company.company_id,
-                                                            \'">\',
                                                             company.name,
-                                                            \'</a> - \',
-                                                            \'<a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\',
-                                                            joborder.joborder_id,
-                                                            \'">\',
                                                             joborder.title,
-                                                            \'</a>\'
+                                                            company.company_id,
+                                                            joborder.joborder_id
                                                         )
                                                     FROM
                                                         candidate_joborder
@@ -2083,7 +2099,15 @@ class CandidatesDataGrid extends DataGrid
                                                 ) AS lastStatusLong
                                                 ',
                                      'sortableColumn'    => 'lastStatusLong',
-                                     'pagerRender'     => 'return $rsData[\'lastStatusLong\'];',
+                                     'pagerRender'     => '
+                                         $recentStatus = json_decode($rsData[\'lastStatusLong\'] ?? \'null\', true);
+                                         if ($recentStatus === null || in_array(null, $recentStatus, true)) return \'\';
+                                         list($status, $company, $title, $companyID, $jobOrderID) = $recentStatus;
+                                         return Template::escapeHtml($status)
+                                             . \'<br /><a href="'.CATSUtility::getIndexName().'?m=companies&amp;a=show&amp;companyID=\'
+                                             . (int) $companyID . \'">\' . Template::escapeHtml($company)
+                                             . \'</a> - <a href="'.CATSUtility::getIndexName().'?m=joborders&amp;a=show&amp;jobOrderID=\'
+                                             . (int) $jobOrderID . \'">\' . Template::escapeHtml($title) . \'</a>\';',
                                      'pagerWidth'   => 310,
                                      'exportable' => false,
                                      'filterable' => false),
@@ -2127,7 +2151,7 @@ class CandidatesDataGrid extends DataGrid
                                                    'owner_user.last_name AS ownerLastName,' .
                                                    'CONCAT(owner_user.last_name, owner_user.first_name) AS ownerSort',
                                      'join'     => 'LEFT JOIN user AS owner_user ON candidate.owner = owner_user.user_id',
-                                     'pagerRender'      => 'return StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN);',
+                                     'pagerRender'      => 'return Template::escapeHtml(StringUtility::makeInitialName($rsData[\'ownerFirstName\'], $rsData[\'ownerLastName\'], false, LAST_NAME_MAXLEN));',
                                      'exportRender'     => 'return $rsData[\'ownerFirstName\'] . " " .$rsData[\'ownerLastName\'];',
                                      'sortableColumn'     => 'ownerSort',
                                      'pagerWidth'    => 75,
@@ -2180,7 +2204,7 @@ class CandidatesDataGrid extends DataGrid
                                                     ) as tags
                                                     ',
                                      'sortableColumn' => 'tags',
-                                     'pagerRender'    => 'return $rsData[\'tags\'];',
+                                     'pagerRender'    => 'return Template::escapeHtml($rsData[\'tags\']);',
                                      'pagerOptional' => false,
                                      'pagerWidth'     => 310,
                                      'exportable'     => false,

@@ -18,13 +18,13 @@ include_once(LEGACY_ROOT . '/lib/ResultSetUtility.php');
 
 $interface = new AJAXInterface();
 
-if (!isset($_REQUEST['mode']))
+if (!is_string($_REQUEST['mode'] ?? null))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid parsing mode.');
     die();
 }
 
-if (!isset($_REQUEST['addressBlock']))
+if (!is_string($_REQUEST['addressBlock'] ?? null))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid address block.');
     die();
@@ -33,7 +33,7 @@ if (!isset($_REQUEST['addressBlock']))
 /* Figure out what phone number type we are supposed to recognize a solitary
  * phone number as.
  */
-switch (urldecode($_REQUEST['mode']))
+switch ($_REQUEST['mode'])
 {
     case 'contact':
         $mode = ADDRESSPARSER_MODE_CONTACT;
@@ -55,7 +55,7 @@ $addressParser = new AddressParser();
 /* Feed the AddressParser a the address block from POST data and parse
  * the address.
  */
-$addressBlock = urldecode($_REQUEST['addressBlock']);
+$addressBlock = $_REQUEST['addressBlock'];
 $addressParser->parse($addressBlock, $mode);
 
 /* Get the parsed address as an associative array. */
@@ -117,25 +117,25 @@ $interface->outputXMLPage(
     "<data>\n" .
     "    <errorcode>0</errorcode>\n" .
     "    <errormessage></errormessage>\n" .
-    "    <company>". $parsedAddressArray['company'] ."</company>\n" .
+    "    <company>". htmlspecialchars((string) $parsedAddressArray['company'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) ."</company>\n" .
     "    <name>\n" .
-    "        <first>"  . $parsedAddressArray['firstName']  . "</first>\n" .
-    "        <middle>" . $parsedAddressArray['middleName'] . "</middle>\n" .
-    "        <last>"   . $parsedAddressArray['lastName']   . "</last>\n" .
+    "        <first>"  . htmlspecialchars((string) $parsedAddressArray['firstName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)  . "</first>\n" .
+    "        <middle>" . htmlspecialchars((string) $parsedAddressArray['middleName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</middle>\n" .
+    "        <last>"   . htmlspecialchars((string) $parsedAddressArray['lastName'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)   . "</last>\n" .
     "    </name>\n" .
     "    <address>\n" .
-    "        <line>" . $parsedAddressArray['addressLineOne'] . "</line>\n" .
-    "        <line>" . $parsedAddressArray['addressLineTwo'] . "</line>\n" .
+    "        <line>" . htmlspecialchars((string) $parsedAddressArray['addressLineOne'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</line>\n" .
+    "        <line>" . htmlspecialchars((string) $parsedAddressArray['addressLineTwo'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</line>\n" .
     "    </address>\n" .
-    "    <city>"   . $parsedAddressArray['city']  . "</city>\n" .
-    "    <state>"  . $parsedAddressArray['state'] . "</state>\n" .
-    "    <zip>"    . $parsedAddressArray['zip']   . "</zip>\n" .
-    "    <email>"  . $parsedAddressArray['email'] . "</email>\n" .
+    "    <city>"   . htmlspecialchars((string) $parsedAddressArray['city'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)  . "</city>\n" .
+    "    <state>"  . htmlspecialchars((string) $parsedAddressArray['state'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</state>\n" .
+    "    <zip>"    . htmlspecialchars((string) $parsedAddressArray['zip'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)   . "</zip>\n" .
+    "    <email>"  . htmlspecialchars((string) $parsedAddressArray['email'], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</email>\n" .
     "    <phonenumbers>\n" .
-    "        <home>" . $homePhone . "</home>\n" .
-    "        <cell>" . $cellPhone . "</cell>\n" .
-    "        <work>" . $workPhone . "</work>\n" .
-    "        <fax>"  . $fax       . "</fax>\n" .
+    "        <home>" . htmlspecialchars((string) $homePhone, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</home>\n" .
+    "        <cell>" . htmlspecialchars((string) $cellPhone, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</cell>\n" .
+    "        <work>" . htmlspecialchars((string) $workPhone, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING) . "</work>\n" .
+    "        <fax>"  . htmlspecialchars((string) $fax, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING)       . "</fax>\n" .
     "    </phonenumbers>\n" .
     "</data>\n"
 );

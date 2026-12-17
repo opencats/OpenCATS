@@ -2,7 +2,7 @@
 <?php TemplateUtility::printHeaderBlock(); ?>
 <?php TemplateUtility::printTabs($this->active); ?>
     <script>
-        window.CATSUserDateFormat = '<?php echo($_SESSION['CATS']->isDateDMY() ? 'DD-MM-YY' : 'MM-DD-YY'); ?>';
+        window.CATSUserDateFormat = '<?php echo(DateUtility::getJsDateFormat()); ?>';
     </script>
     <?php TemplateUtility::printQuickSearch(); ?>
 <main id="main" class="container-fluid py-2 oc-candidate-edit-page">
@@ -249,8 +249,8 @@
                                 </div>
                             </div>
                         </div>
-                    <?php endif; ?>
-                        <div class="card card-body p-2 mb-2" <?php if (!$this->EEOSettingsRS['canSeeEEOInfo']): ?>style="display:none;"<?php endif; ?>>
+                    <?php else: ?>
+                        <div class="card card-body p-2 mb-2">
 
                          <?php if ($this->EEOSettingsRS['genderTracking'] == 1): ?>
                              <div class="row g-2 align-items-start mb-2">
@@ -313,7 +313,8 @@
                                 </div>
                              </div>
                          <?php endif; ?>
-                    </div>
+                        </div>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <div class="card card-body p-2 mb-2">

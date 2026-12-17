@@ -17,7 +17,7 @@ require_once 'lib/Pager.php';
 require_once 'lib/MRU.php';
 $_SESSION['CATS'] = new class {
     public function getTimeZoneOffset() { return 0; }
-    public function isDateDMY() { return true; }
+    public function getDateFormat() { return DATE_FORMAT_DDMMYY; }
     public function isTimeFormat24() { return true; }
     public function getCSRFToken() { return 'fixture-token'; }
     public function getAccessLevel($key) { return ACCESS_LEVEL_SA; }

@@ -11,39 +11,7 @@
 
 include_once(dirname(__DIR__, 3) . '/ajax/bootstrap.php');
 
-include_once(LEGACY_ROOT . '/lib/StringUtility.php');
-include_once(LEGACY_ROOT . '/lib/ActivityEntries.php');
 include_once(LEGACY_ROOT . '/lib/SavedLists.php');
-include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
-
-function isRequiredValueValid($value)
-{
-    $value = (string) $value;
-
-    /* Return false if the key is empty, or if the key is zero and
-     * zero-values are not allowed.
-     */
-    if (empty($value) && ($value !== '0' || !$allowZero))
-    {
-        return false;
-    }
-
-    /* -0 should not be allowed. */
-    if ($value === '-0')
-    {
-        return false;
-    }
-
-    /* Only allow digits. */
-    if (!ctype_digit($value))
-    {
-        return false;
-    }
-
-    return true;
-}
-
-
 
 $interface = new SecureAJAXInterface();
 
@@ -59,93 +27,32 @@ if ($_SESSION['CATS']->getAccessLevel('lists') < ACCESS_LEVEL_EDIT)
     die();
 }
 
-if (!isset($_POST['listsToAdd']))
+if (!is_string($_POST['listsToAdd'] ?? null))
 {
-    $interface->outputXMLErrorPage(-1, 'No listsToAdd passed.');
+    $interface->outputXMLErrorPage(-1, 'Invalid listsToAdd.');
     die();
 }
 
-if (!isset($_POST['itemsToAdd']))
+if (!is_string($_POST['itemsToAdd'] ?? null))
 {
-    $interface->outputXMLErrorPage(-1, 'No itemsToAdd passed.');
+    $interface->outputXMLErrorPage(-1, 'Invalid itemsToAdd.');
     die();
 }
 
-if (!isset($_POST['dataItemType']) || !ctype_digit((string) $_POST['dataItemType']))
+if (!is_string($_POST['dataItemType'] ?? null) || !ctype_digit($_POST['dataItemType']))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid saved list type.');
     die();
 }
 
-$listsToAdd = explode(',', $_POST['listsToAdd']);
-$itemsToAdd = explode(',', $_POST['itemsToAdd']);
-$dataItemType = $_POST['dataItemType'];
-
-foreach ($listsToAdd as $index => $data)
-{
-    if ($data == '')
-    {
-        unset($listsToAdd[$index]);
-    }
-    else
-    {
-        if (isRequiredValueValid($data) == false)
-        {
-            $interface->outputXMLErrorPage(-1, 'Invalid lists value. ('.$data.')');
-            die;
-        }
-    }
-}
-
-foreach ($itemsToAdd as $index => $data)
-{
-    if ($data == '')
-    {
-        unset($itemsToAdd[$index]);
-    }
-    else
-    {
-        if (isRequiredValueValid($data) == false)
-        {
-            $interface->outputXMLErrorPage(-1, 'Invalid items value.');
-            die;
-        }
-    }
-}
-
-if ((int) $dataItemType === DATA_ITEM_CANDIDATE)
-{
-    foreach ($itemsToAdd as $item)
-    {
-        $candidate = null;
-        if (!CandidateAuthorization::canAccessCandidate($item, $candidate))
-        {
-            $interface->outputXMLErrorPage(-1, ERROR_NO_PERMISSION);
-            die();
-        }
-    }
-}
+$listsToAdd = explode(',', trim($_POST['listsToAdd'], ','));
+$itemsToAdd = explode(',', trim($_POST['itemsToAdd'], ','));
 
 $savedLists = new SavedLists();
-
-/* Write changes. */
-foreach ($listsToAdd as $list)
+if (!$savedLists->addEntryMany($listsToAdd, $_POST['dataItemType'], $itemsToAdd))
 {
-    $itemsToAddTemp = array();
-    foreach ($itemsToAdd as $item)
-    {
-        $itemsToAddTemp[] = $item;
-        /* Because its too slow adding 1 item at a time, we do it in spurts of 200 items. */
-        if (count($itemsToAddTemp) > 200)
-        {
-            $savedLists->addEntryMany($list, $dataItemType, $itemsToAddTemp);
-            $itemsToAddTemp = array();
-        }
-    }
-    if (count($itemsToAddTemp) > 0)
-    {
-        $savedLists->addEntryMany($list, $dataItemType, $itemsToAddTemp);
-    }
+    $interface->outputXMLErrorPage(-1, 'Invalid or inaccessible saved list or record.');
+    die();
 }
 
 $interface->outputXMLPage(

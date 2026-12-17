@@ -39,7 +39,7 @@ define('SSL_ENABLED', false);
  * mapping files if you install it anywhere but C:\antiword\.
  */
 define('ANTIWORD_PATH', "\\path\\to\\antiword");
-define('ANTIWORD_MAP', '8859-1.txt');
+define('ANTIWORD_MAP', 'UTF-8.txt');
 
 /* XPDF / pdftotext settings. Remember to use double backslashes (\) to represent
  * one backslash (\).

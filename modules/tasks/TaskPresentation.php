@@ -6,34 +6,30 @@ class TaskPresentation
 {
     public static function dateFormat()
     {
-        return $_SESSION['CATS']->isDateDMY() ? 'DD-MM-YY' : 'MM-DD-YY';
-    }
-
-    private static function dateFormatFlag()
-    {
-        return $_SESSION['CATS']->isDateDMY() ? DATE_FORMAT_DDMMYY : DATE_FORMAT_MMDDYY;
+        return DateUtility::getJsDateFormat();
     }
 
     public static function parseDate($value)
     {
         if ($value === '') return '';
-        if (!is_string($value) || !DateUtility::validate('-', $value, self::dateFormatFlag()))
+        $dateFormat = $_SESSION['CATS']->getDateFormat();
+        if (!is_string($value) || !DateUtility::validate('-', $value, $dateFormat))
             throw new InvalidArgumentException('Enter a valid date in ' . self::dateFormat() . ' format.');
-        return DateUtility::convert('-', $value, self::dateFormatFlag(), DATE_FORMAT_YYYYMMDD);
+        return DateUtility::convert('-', $value, $dateFormat, DATE_FORMAT_YYYYMMDD);
     }
 
     public static function date($value)
     {
         if ($value === null || $value === '') return '';
         // Due dates are calendar dates: never apply the session timezone offset.
-        return DateUtility::convert('-', $value, DATE_FORMAT_YYYYMMDD, self::dateFormatFlag());
+        return DateUtility::convert('-', $value, DATE_FORMAT_YYYYMMDD, $_SESSION['CATS']->getDateFormat());
     }
 
     public static function dateTime($value)
     {
         if ($value === null || $value === '') return '';
         return DateUtility::getAdjustedDate(DateUtility::getDateTimeFormat(
-            $_SESSION['CATS']->isDateDMY() ? 'd-m-y' : 'm-d-y'), strtotime($value));
+            DateUtility::getPhpDateFormat()), strtotime($value));
     }
 
     /** Fixed Home destinations only; shared by native Task and review forms. */

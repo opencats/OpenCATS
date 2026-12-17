@@ -10,6 +10,7 @@ class HomePrioritiesTest extends AuthorizationTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->session->method('getDateFormat')->willReturn(DATE_FORMAT_MMDDYY);
         require_once './modules/home/HomeUI.php';
         require_once './lib/WarningReviews.php';
         require_once './modules/tasks/TasksUI.php';

@@ -2,7 +2,7 @@
 <?php TemplateUtility::printHeaderBlock(); ?>
 <?php TemplateUtility::printTabs($this->active, $this->subActive); ?>
 <script>
-        window.CATSUserDateFormat = '<?php echo($_SESSION['CATS']->isDateDMY() ? 'DD-MM-YY' : 'MM-DD-YY'); ?>';
+        window.CATSUserDateFormat = '<?php echo(DateUtility::getJsDateFormat()); ?>';
     </script>
 <?php TemplateUtility::printQuickSearch(); ?>
 <main id="main" class="container-fluid py-2 oc-joborder-add-page">
@@ -129,9 +129,9 @@
                         <div class="col-sm-8 col-lg-4">
                             <select tabindex="7" id="type" name="type" class="form-select form-select-sm">
                             <?php foreach($this->jobTypes as $jobTypeShort => $jobTypeLong): ?>
-                            <option value="<?php echo $jobTypeShort ?>"
+                            <option value="<?php echo Template::escapeAttr($jobTypeShort); ?>"
                             <?php if(isset($this->jobOrderSourceRS['type']) && $this->jobOrderSourceRS['type'] == $jobTypeShort) echo('selected'); ?>>
-                            <?php echo $jobTypeShort." (".$jobTypeLong.")";?>
+                            <?php $this->_($jobTypeShort . " (" . $jobTypeLong . ")"); ?>
                             </option>
                             <?php endforeach; ?>
                             <?php if(count($this->jobTypes) < 1): ?>

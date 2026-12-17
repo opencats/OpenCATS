@@ -14,7 +14,7 @@ class TaskUITest extends DatabaseTestCase
     private $parents;
     private $pipeline;
     private $session;
-    private $dateDMY = false;
+    private $dateFormat = DATE_FORMAT_MMDDYY;
     private $timezoneOffset = 0;
 
     protected function setUp(): void
@@ -37,7 +37,7 @@ class TaskUITest extends DatabaseTestCase
         $this->session->method('isCSRFTokenValid')->willReturnCallback(fn($token) => is_string($token) && $token === 'task-ui-token');
         $this->session->method('getCSRFToken')->willReturn('task-ui-token');
         $this->session->method('getColumnPreferences')->willReturn(array());
-        $this->session->method('isDateDMY')->willReturnCallback(fn() => $this->dateDMY);
+        $this->session->method('getDateFormat')->willReturnCallback(fn() => $this->dateFormat);
         $this->session->method('isTimeFormat24')->willReturn(false);
         $this->session->method('getTimeZoneOffset')->willReturnCallback(fn() => $this->timezoneOffset);
         $_SESSION = array('CATS' => $this->session);
@@ -484,9 +484,13 @@ class TaskUITest extends DatabaseTestCase
     }
     public function testConfiguredTaskDatesRoundTripAndPreserveRejectedInput(): void
     {
-        foreach (array(false => '02-29-28', true => '29-02-28') as $dmy => $display)
+        foreach (array(
+            DATE_FORMAT_MMDDYY => array('02-29-28', '02-30-28'),
+            DATE_FORMAT_DDMMYY => array('29-02-28', '30-02-28'),
+            DATE_FORMAT_YYYYMMDD => array('2028-02-29', '2028-02-30')
+        ) as $dateFormat => [$display, $badDate])
         {
-            $this->dateDMY = (bool) $dmy;
+            $this->dateFormat = $dateFormat;
             $this->timezoneOffset = -12;
             $values = array('csrfToken' => 'task-ui-token', 'title' => 'Configured date',
                 'assignedTo' => (string) $this->assignee, 'dueDate' => $display);
@@ -497,7 +501,6 @@ class TaskUITest extends DatabaseTestCase
             $edit = $this->request('edit', null, array('taskID' => (string) $id));
             self::assertSame($display, $edit['data']['task']['dueDate']);
             self::assertSame($display, \TasksDataGrid::renderCell($this->tasks->get($id), 'dueDate'));
-            $badDate = $dmy ? '30-02-28' : '02-30-28';
             $bad = $this->request('edit', $this->post($id, array('title' => 'Keep this title', 'dueDate' => $badDate)));
             self::assertNull($bad['redirect']);
             self::assertSame($badDate, $bad['data']['task']['dueDate']);
@@ -538,7 +541,7 @@ class TaskUITest extends DatabaseTestCase
         $this->create();
         foreach (array(false, true) as $dmy)
         {
-            $this->dateDMY = $dmy;
+            $this->dateFormat = $dmy ? DATE_FORMAT_DDMMYY : DATE_FORMAT_MMDDYY;
             $from = $dmy ? '29-02-28' : '02-29-28';
             $to = $dmy ? '01-03-28' : '03-01-28';
             $filters = array('assignedTo' => 'all', 'dueFrom' => $from, 'dueTo' => $to);

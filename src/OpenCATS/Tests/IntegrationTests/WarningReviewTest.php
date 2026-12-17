@@ -767,7 +767,7 @@ $_SESSION['CATS'] = new class {
     public function getAccessLevel($key) { return ACCESS_LEVEL_SA; }
     public function getRealAccessLevel() { return ACCESS_LEVEL_SA; }
     public function getTimeZoneOffset() { return 0; }
-    public function isDateDMY() { return false; }
+    public function getDateFormat() { return DATE_FORMAT_MMDDYY; }
     public function isTimeFormat24() { return false; }
 };
 $args = json_decode(trim(fgets(STDIN)), true);

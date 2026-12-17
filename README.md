@@ -36,3 +36,15 @@ Support Forums:
 Issues:
 
 [Open Issues](https://github.com/opencats/OpenCATS/issues?q=is%3Aopen)
+
+## Attachment storage on custom web servers
+
+Deny all direct HTTP access to the `attachments/` and `upload/` directories,
+including aliases and paths under a subdirectory installation. On Apache, make
+sure the supplied `.htaccess` rules are active or enforce the same denial in
+the virtual host. On Nginx, apply the deny rule ahead of static-file and PHP
+locations. [Bundled Nginx configuration](docker/nginx-opencats.conf)
+
+Remove any direct-access exception for backup progress. The application serves
+authorised downloads and backup progress through PHP. Live progress requires
+PHP to handle a poll while the backup request is running.

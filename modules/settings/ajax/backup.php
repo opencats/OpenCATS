@@ -32,29 +32,55 @@ if (!isset($_POST['a']))
     die('No action.');
 }
 
+// Direct AJAX requests must use the same protected attachment directory as the dispatcher.
+if (!chdir(LEGACY_ROOT))
+{
+    die('Backup directory is unavailable.');
+}
+
 $action = $_POST['a'];
 
-$completedTasks = '';
+$completedTasks = array();
 function markCompleted($task)
 {
     global $completedTasks;
 
-    $completedTasks .= '<tr><td width="295px;">' . $task
-        . '</td><td><span class="passedText">DONE</span></td></tr>';
+    $completedTasks[] = $task;
 }
 
 function setStatusBackup($status, $progress)
 {
     global $completedTasks;
 
-    $command = '<script type="text/javascript">setStatus(\'' . $status . '\');'
-        . ' setProgress(' . $progress . ');'
-        . ' progressComplete(\'' . $completedTasks.'\');</script>';
-
     $directory = $_SESSION['CATS']->retrieveValueByName('backupDirectory');
-    @file_put_contents($directory . 'progress.txt', $command);
+    $statusData = json_encode(array(
+        'status' => $status,
+        'progress' => $progress,
+        'completedTasks' => $completedTasks
+    ), JSON_INVALID_UTF8_SUBSTITUTE);
+    @file_put_contents($directory . 'progress.json', $statusData, LOCK_EX);
 }
 
+if ($action === 'progress')
+{
+    $directory = $_SESSION['CATS']->retrieveValueByName('backupDirectory');
+    header('Content-Type: application/json');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    echo ($directory ? @file_get_contents($directory . 'progress.json') : false) ?: 'null';
+    return;
+}
+
+if ($action === 'start' || $action === 'backup')
+{
+    // Serialize backup creation while the long-running request releases its session lock.
+    $backupLock = @fopen('./attachments/.backup.lock', 'c');
+    if ($backupLock === false || !flock($backupLock, LOCK_EX | LOCK_NB))
+    {
+        http_response_code(409);
+        die('Backup storage is unavailable or another backup is running.');
+    }
+}
 
 if ($action == 'start')
 {
@@ -102,8 +128,8 @@ if ($action == 'start')
         $extraPOSTData .= '&attachmentsOnly=true';
     }
 
-    echo '<script type="text/javascript">watchBackup(\'', $directory,
-        '\', \'', $extraPOSTData, '\', \'settings:backup\');</script>';
+    echo '<script type="text/javascript">watchBackup(\'', $extraPOSTData,
+        '\', \'settings:backup\');</script>';
 
 }
 
@@ -129,7 +155,7 @@ if ($action == 'backup')
         die('Error: Invalid attachment ID.');
     }
 
-    $attachmentID    = $_POST['attachmentID'];
+    $backupAttachmentID = $_POST['attachmentID'];
     $attachmentsOnly = (isset($_POST['attachmentsOnly']) && !empty($_POST['attachmentsOnly']) &&
         $_POST['attachmentsOnly'] != 'false' && $_POST['attachmentsOnly'] != 'off');
     
@@ -139,8 +165,18 @@ if ($action == 'backup')
      * saved.
      */
     $directory = $_SESSION['CATS']->retrieveValueByName('backupDirectory');
+    $attachments = new Attachments();
+    $backup = $attachments->get($backupAttachmentID);
+    if (($backup['contentType'] ?? null) !== 'catsbackup' ||
+        $backup['dataItemType'] != DATA_ITEM_COMPANY ||
+        $backup['dataItemID'] != $_SESSION['CATS']->getSiteCompanyID() ||
+        $directory !== './attachments/' . $backup['directoryName'])
+    {
+        die('Error: Invalid attachment ID.');
+    }
 
-    // FIXME: Show progress.
+    // Let authorised progress requests use this session during compression.
+    session_write_close();
 
     /* Create a new zip file. */
     $zipFilePath = $directory . 'catsbackup.bak';
@@ -213,17 +249,21 @@ if ($action == 'backup')
         markCompleted('Compressing database for CATS restore...');
     }
 
-    /* Add all attachments to the archive. */
+    /* Add all attachments except the archive being written. */
     // FIXME: SQL shouldn't be trickling up to this layer.
 
     /* Get attachments metadata. */
-    $sql =
+    $sql = sprintf(
         "SELECT
             directory_name,
             stored_filename,
             attachment_id
         FROM
-            attachment";
+            attachment
+        WHERE
+            attachment_id <> %s",
+        $db->makeQueryInteger($backupAttachmentID)
+    );
     $db->query($sql);
     $totalAttachments = $db->getNumRows();
 
@@ -288,8 +328,7 @@ if ($action == 'backup')
     $md5sum   = @md5_file($zipFilePath);
     $fileSize = (int) @filesize($zipFilePath) / 1024;
 
-    $attachments = new Attachments();
-    $attachments->setSizeMD5($attachmentID, $fileSize, $md5sum);
+    $attachments->setSizeMD5($backupAttachmentID, $fileSize, $md5sum);
 
     echo '<html><head>',
          '<script type="text/javascript">parent.backupFinished();</script>',

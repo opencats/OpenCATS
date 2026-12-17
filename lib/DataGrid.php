@@ -10,6 +10,7 @@
  */
 
 include_once(LEGACY_ROOT . '/lib/StringUtility.php');
+include_once(LEGACY_ROOT . '/lib/Template.php');
 include_once(LEGACY_ROOT . '/lib/Width.php');
 
 
@@ -144,7 +145,7 @@ class DataGrid
      *                           'LEFT JOIN user AS owner_user ON candidate.owner = owner_user.user_id'
      *      'sortableColumn'   - A column in the SQL result set which can be sorted.  If this is set
      *                           and pagerRender is not set, then this SQL column also contains the data
-     *                           that will be displayed in the cell.
+     *                           that will be escaped and displayed as text in the cell.
      *      'pagerRender'      - Evaluated code that returns the raw HTML to display this column.  If
      *                           property sortableColumn is set, this is unnecessary.  Example:
      *                           'return \'<a href="\'.htmlspecialchars($rsData[\'webSite\']).\'">\'.htmlspecialchars($rsData[\'webSite\']).\'</a>\';'
@@ -1485,6 +1486,7 @@ class DataGrid
         $this->_getData();
 
         $exportableHeaders = array();
+        $formulaPrefix = '/\A[\p{Z}\p{Cc}\p{Cf}]*[=+\-@＝＋－＠\t\r\n]/u';
 
         foreach ($exportableColumns as $index => $data)
         {
@@ -1500,14 +1502,15 @@ class DataGrid
             }
             else
             {
-                if (isset($data['data']['exportColumnHeaderText']))
+                /* Custom field names can also contain formula-like text. */
+                $header = (string) ($data['data']['exportColumnHeaderText'] ?? $data['name']);
+                if (preg_match($formulaPrefix, $header) !== 0)
                 {
-                    $exportableHeaders[] = str_replace('"', '""', $data['data']['exportColumnHeaderText']);
+                    $header = "'" . $header;
                 }
-                else
-                {
-                    $exportableHeaders[] = str_replace('"', '""', $data['name']);
-                }
+                $exportableHeaders[] = strpbrk($header, ",\"\r\n") === false
+                    ? $header
+                    : '"' . str_replace('"', '""', $header) . '"';
             }
         }
 
@@ -1534,6 +1537,14 @@ class DataGrid
                     $value = @$rsData[$data['data']['sortableColumn']];
                 }
 
+                $value = (string) $value;
+                /* Keep numeric literals and mark formula-like values as text. */
+                if (preg_match($formulaPrefix, $value) !== 0 &&
+                    (!is_numeric($value) || strpbrk($value, "\t\r\n") !== false))
+                {
+                    $value = "'" . $value;
+                }
+
                 /* Escape any double-quotes and place the value inside
                  * double quotes.
                  */
@@ -1546,23 +1557,25 @@ class DataGrid
             $length += strlen($this->_rs[$rowIndex]);
         }
 
+        $bomLength = defined('INSERT_BOM_CSV_LENGTH') ? max(0, min(4, (int) INSERT_BOM_CSV_LENGTH)) : 0;
+
         header('Content-Disposition: attachment; filename="export.csv"');
-        header('Content-Length: ' . $length);
+        header('Content-Length: ' . ($length + $bomLength));
         header('Connection: close');
         header('Content-Type: text/x-csv; name=export.csv; charset=utf-8');
 
-        if (defined('INSERT_BOM_CSV_LENGTH') && (INSERT_BOM_CSV_LENGTH > 0))
+        if ($bomLength > 0)
         {
             echo chr(INSERT_BOM_CSV_1);
-            if (INSERT_BOM_CSV_LENGTH > 1)
+            if ($bomLength > 1)
             {
                 echo chr(INSERT_BOM_CSV_2);
             }
-            if (INSERT_BOM_CSV_LENGTH > 2)
+            if ($bomLength > 2)
             {
                 echo chr(INSERT_BOM_CSV_3);
             }
-            if (INSERT_BOM_CSV_LENGTH > 3)
+            if ($bomLength > 3)
             {
                 echo chr(INSERT_BOM_CSV_4);
             }
@@ -1612,7 +1625,7 @@ class DataGrid
 
                 if (!isset($data['data']['pagerRender']))
                 {
-                    $value = ($rsData[$data['data']['sortableColumn']]);
+                    $value = Template::escapeHtml($rsData[$data['data']['sortableColumn']]);
                 }
                 else
                 {
@@ -2248,7 +2261,7 @@ class DataGrid
 
                 if (!isset($data['data']['pagerRender']))
                 {
-                    echo $rsData[$data['data']['sortableColumn']];
+                    echo Template::escapeHtml($rsData[$data['data']['sortableColumn']]);
                 }
                 else
                 {
