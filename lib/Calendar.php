@@ -811,7 +811,7 @@ class Calendar
 
             $HTML .= sprintf(
                 $formatString,
-                htmlspecialchars($row['description']),
+                htmlspecialchars($row['description'] ?? ''),
                 $style,
                 $row['date'],
                 $time,
@@ -843,7 +843,7 @@ class Calendar
 
             $HTML .= sprintf(
                 $formatString,
-                htmlspecialchars($row['description']),
+                htmlspecialchars($row['description'] ?? ''),
                 $style,
                 $row['date'],
                 $time,
