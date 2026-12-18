@@ -14,12 +14,13 @@ class TaskUITest extends DatabaseTestCase
     private $parents;
     private $pipeline;
     private $session;
-    private $dateFormat = DATE_FORMAT_MMDDYY;
+    private $dateFormat;
     private $timezoneOffset = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->dateFormat = DATE_FORMAT_MMDDYY;
         require_once LEGACY_ROOT . '/lib/CATSUtility.php';
         require_once LEGACY_ROOT . '/lib/UserInterface.php';
         require_once LEGACY_ROOT . '/lib/Template.php';
