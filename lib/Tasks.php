@@ -243,14 +243,14 @@ class Tasks
     }
 
     /** Stream current open work without collecting an unscoped Task list. */
-    public function getOperationsRows($reportJobs = null)
+    public function getOperationsRows($reportJobs = null, $jobFollowUpOnly = true)
     {
         if (!$this->hasAccess('tasks.list', ACCESS_LEVEL_READ) || !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ)) return;
         $after = 0;
         do
         {
             $rows = $this->_db->getAllAssoc($this->selectSQL() . " WHERE status IN ('open','in_progress') AND task_id > " .
-                $after . ($reportJobs === null ? '' : " AND data_item_type = " . DATA_ITEM_JOBORDER . " AND purpose = 'job_follow_up'") .
+                $after . ($reportJobs === null || !$jobFollowUpOnly ? '' : " AND data_item_type = " . DATA_ITEM_JOBORDER . " AND purpose = 'job_follow_up'") .
                 ' ORDER BY task_id LIMIT 200');
             foreach ($this->readableBatch($rows, $reportJobs) as $row) yield $row;
             if ($rows) $after = (int) end($rows)['taskID'];

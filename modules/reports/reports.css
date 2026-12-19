@@ -35,3 +35,33 @@
 .reports-operations .reports-number-overdue { color: #b42318; font-weight: 600; }
 .reports-operations .reports-number-attention { color: #b54708; font-weight: 600; }
 .reports-operations .oc-chart-values { margin-bottom: .375rem; }
+
+@supports selector(:has(*))
+{
+    .management-dashboard form:not(:has(#dashboard-scope option[value="desk"]:checked)) [data-dashboard-desk] { display: none; }
+}
+
+/* Compact target rows on narrow screens; preserve exact text and table headings
+ * for assistive technology and the desktop table. */
+@media (max-width: 575.98px)
+{
+    #dashboard-personal-targets, #dashboard-target-distribution,
+    #dashboard-personal-targets tbody, #dashboard-target-distribution tbody { display: block; }
+    #dashboard-personal-targets thead, #dashboard-target-distribution thead
+    {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    #dashboard-personal-targets tbody tr, #dashboard-target-distribution tbody tr
+    {
+        display: grid;
+        border-bottom: 1px solid var(--bs-border-color);
+        padding-block: .25rem;
+        grid-template-columns: repeat(3,minmax(0,1fr));
+    }
+    #dashboard-target-distribution tbody tr { grid-template-columns: repeat(5,minmax(0,1fr)); }
+    #dashboard-personal-targets tbody th, #dashboard-target-distribution tbody th,
+    #dashboard-personal-targets tbody td:last-child { grid-column: 1 / -1; }
+    #dashboard-personal-targets tbody td, #dashboard-target-distribution tbody td,
+    #dashboard-personal-targets tbody th, #dashboard-target-distribution tbody th
+    { border-bottom: 0; text-align: left !important; overflow-wrap: anywhere; }
+}

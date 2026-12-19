@@ -38,6 +38,12 @@ class ReportsUI extends UserInterface
         $action = $this->getAction();
         switch ($action)
         {
+            case 'managementDashboard':
+                if ($this->getUserAccessLevel('reports.show') < ACCESS_LEVEL_READ)
+                    CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+                $this->managementDashboard();
+                break;
+
             case 'stageTargets':
                 $this->stageTargets();
                 break;
@@ -113,6 +119,30 @@ class ReportsUI extends UserInterface
                 $this->reports();
                 break;
         }
+    }
+
+    private function managementDashboard()
+    {
+        $input = $_GET;
+        // A blank cutoff uses the native latest available day in the chosen month.
+        if (($input['cutoff'] ?? null) === '') unset($input['cutoff']);
+        try
+        {
+            $dashboard = (new Statistics())->getManagementDashboard($input);
+        }
+        catch (InvalidArgumentException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, $e->getMessage());
+            return;
+        }
+        catch (RuntimeException $e)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Management dashboard unavailable.');
+            return;
+        }
+        $this->_template->assign('active', $this);
+        $this->_template->assign('dashboard', $dashboard);
+        $this->_template->display('./modules/reports/ManagementDashboard.tpl');
     }
 
     private function stageTargets()

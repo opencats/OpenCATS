@@ -130,6 +130,7 @@ class OperationsReportTest extends DatabaseTestCase
         foreach ($native as $w) $subjects[$w['entityType'].':'.$w['entityID']] = true;
         $before = $this->report(array('view'=>'warnings'));
         self::assertSame(count($subjects),$before['totals']['warnings']);
+        self::assertSame(count($subjects),$this->dashboard(array('scope'=>'everything'))['metrics']['warnings']['value']);
         $reviews = new \WarningReviews();
         foreach (array(1,5) as $days)
         {
@@ -147,6 +148,7 @@ class OperationsReportTest extends DatabaseTestCase
             date('Y-m-d',strtotime('+5 days')),$snapshot['version'],$snapshot['evidence'],'stage7a-review-close');
         $closed = $this->report();
         self::assertSame($before['totals']['warnings'],$closed['totals']['warnings']);
+        self::assertSame($before['totals']['warnings'],$this->dashboard(array('scope'=>'everything'))['metrics']['warnings']['value']);
         self::assertSame(1,$closed['dispositions']['close']);
         $this->db->query("UPDATE warning_review SET review_until=CURDATE() WHERE warning_rule='W07'");
         self::assertSame(1,$this->report()['dispositions']['reappeared']);
@@ -535,6 +537,536 @@ class OperationsReportTest extends DatabaseTestCase
         finally { unset($_SESSION['hooks']); }
     }
 
+    private function dashboard($changes = array())
+    {
+        return (new \Statistics())->getManagementDashboard(array_replace(array('range'=>'custom',
+            'start'=>'2024-02-01','end'=>'2024-02-29','month'=>'2024-02'), $changes));
+    }
+
+    private function reportLink($url)
+    {
+        parse_str(parse_url($url, PHP_URL_QUERY), $query);
+        if ($query['a'] === 'stageTargets') return (new \StageTargets())->report($query);
+        return $this->report($query);
+    }
+
+    private function renderReport($data, $dashboard = false)
+    {
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        $template = new \Template();
+        $template->assign($dashboard ? 'dashboard' : 'operations',$data);
+        ob_start();
+        try
+        {
+            $template->display($dashboard ? 'modules/reports/ManagementDashboardContent.tpl' : 'modules/reports/Operations.tpl');
+            return ob_get_contents();
+        }
+        finally { ob_end_clean(); }
+    }
+
+    private function renderedLink($html, $xpath)
+    {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        try { $dom->loadHTML('<?xml encoding="UTF-8">' . $html); }
+        finally { libxml_clear_errors(); libxml_use_internal_errors($previous); }
+        $links = (new \DOMXPath($dom))->query($xpath);
+        self::assertSame(1,$links->length,$xpath);
+        return $links->item(0)->getAttribute('href');
+    }
+
+    public function testDashboardOperationalNavigationRetainsScopeAndPipelineVisibility(): void
+    {
+        $this->clientUsers();
+        $coverJob = $this->clientJob('Allowed cover vacancy',2,2);
+        $deniedJob = $this->clientJob('Denied pipeline vacancy',3,4);
+        $this->task('Mine direct overdue',400,$this->job,'1');
+        $this->task('Cover direct overdue',400,$coverJob,'2');
+        foreach (array('Allowed pipeline follow-up'=>$coverJob,'Denied pipeline follow-up'=>$deniedJob) as $title=>$job)
+        {
+            $pair = $this->outcomePair($title,$job);
+            $pipeline = $this->db->getAssoc('SELECT candidate_joborder_id FROM candidate_joborder WHERE candidate_id=' . $pair[0])['candidate_joborder_id'];
+            $this->task($title,100,$pair[0],'1');
+            $this->db->query("UPDATE task SET candidate_joborder_id=$pipeline WHERE title='$title'");
+        }
+        // Desk 0 contributes readable client activity but no operational records.
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred)
+            VALUES (200,$this->company,3,500,'2024-02-02')");
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$deniedJob.') return false;');
+        try
+        {
+            foreach (array(
+                array(array('scope'=>'mine'),'1','all',2),
+                array(array('scope'=>'desk','desk'=>'2'),'all','2',2),
+                array(array('scope'=>'desk','desk'=>'0'),'all','0',0)
+            ) as [$selection,$recruiter,$desk,$count])
+            {
+                $dashboard = $this->dashboard($selection);
+                self::assertSame($count,$dashboard['metrics']['overdueTasks']['value']);
+                $html = $this->renderReport($dashboard,true);
+                $taskURL = $this->renderedLink($html,'//*[@id="dashboard-overdueTasks"]/a');
+                $tasks = $this->reportLink($taskURL);
+                self::assertSame($count,$tasks['pager']->getTotalRows());
+                if ($count) self::assertContains('Allowed pipeline follow-up',array_column($tasks['details'],'title'));
+                self::assertNotContains('Denied pipeline follow-up',array_column($tasks['details'],'title'));
+                $page = $this->renderReport($tasks);
+                foreach (array('Warnings & Follow-up'=>'warnings','Desk Workload'=>'jobs','Activity & Engagement'=>'activity',
+                    'Overview'=>'overview','Return to overview'=>'overview') as $label=>$view)
+                {
+                    $link = $this->renderedLink($page,'//a[normalize-space(.)="' . $label . '"]');
+                    $next = $this->reportLink($link);
+                    self::assertSame($view,$next['filters']['view']);
+                    self::assertSame($recruiter,$next['filters']['recruiter']);
+                    self::assertSame($desk,$next['filters']['desk']);
+                    self::assertSame('1',$next['filters']['dashboard']);
+                    self::assertSame('2024-02-29',$next['filters']['end']);
+                    self::assertSame('2024-02',$next['filters']['month']);
+                    self::assertArrayNotHasKey('taskFilter',$next['filters']);
+                    self::assertSame($count,$next['totals']['overdue']);
+                    if ($view==='overview')
+                    {
+                        $specialist = $this->reportLink($this->renderedLink($this->renderReport($next),'//*[@id="outcomes-overview"]/a'));
+                        self::assertSame('all',$specialist['filters']['recruiter']);
+                        self::assertSame('all',$specialist['filters']['desk']);
+                        self::assertSame('1',$specialist['filters']['dashboard']);
+                    }
+                }
+                $outcomes = $this->reportLink($this->renderedLink($page,'//a[normalize-space(.)="Recruitment Progress & Outcomes"]'));
+                self::assertSame('all',$outcomes['filters']['recruiter']);
+                self::assertSame('all',$outcomes['filters']['desk']);
+                self::assertSame('1',$outcomes['filters']['dashboard']);
+            }
+            $empty = $this->dashboard(array('scope'=>'desk','desk'=>'0'));
+            self::assertSame('mine',$empty['targets']['urlScope']);
+            $targetLink = $this->renderedLink($this->renderReport($empty,true),'//a[normalize-space(.)="View my Stage Targets"]');
+            $personal = $this->reportLink($targetLink);
+            self::assertSame('mine',$personal['scope']);
+            self::assertSame(array(1),array_keys($personal['rows']));
+        }
+        finally { unset($_SESSION['hooks']); }
+    }
+
+    public function testDashboardMetricsReconcileWithExactNativeDetailsAcrossScopes(): void
+    {
+        $this->clientUsers();
+        $this->db->query('UPDATE user SET access_level=200 WHERE user_id=1');
+        $this->db->query("UPDATE company SET commercial_tier='A',relationship_status='Client',
+            date_created='2024-01-01' WHERE company_id=$this->company");
+        $this->db->query("UPDATE joborder SET recruiter=1,desk_id=2,first_actionable_at=NOW()-INTERVAL 30 DAY,
+            is_speculative=0 WHERE joborder_id=$this->job");
+        $peer = $this->clientJob('Peer Job', 1);
+        $this->clientJob('Unassigned Job', 'NULL', 3);
+        $hidden = $this->clientJob('Hidden Job', 3, 4, 1);
+        $hooked = $this->clientJob('Hook restricted Job', 3, 4);
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id) VALUES
+            (200,$this->company,1,500,'2024-02-01',NULL),(200,$this->company,1,300,'2024-02-02',NULL),
+            (200,$this->company,2,500,'2024-02-03',NULL),(200,$this->company,3,300,'2024-02-04',NULL),
+            (200,$this->company,4,500,'2024-02-05',$hidden),(200,$this->company,4,500,'2024-02-06',$hooked)");
+        $later = $this->clientRequirement('Won after identification period',
+            array('identified'=>'2024-02-01 00:00:00','qualified'=>'2024-02-02 00:00:00','instruction'=>'2024-03-01'),
+            $peer,'instructed',1,2);
+        $this->requirementAudit($later,'qualify',1,array('qualified_at'=>'2024-02-02 00:00:00'));
+        $this->clientRequirement('Still open',array('identified'=>'2024-02-03 00:00:00'));
+        $this->clientRequirement('Direct instruction',array('instruction'=>'2024-02-04'),$this->job,'instructed','NULL',1);
+        $pair = $this->outcomePair('Own outcome', $this->job);
+        foreach (array(400,500,600,800,400) as $stage) $this->outcomeEvent($pair,$stage,'2024-02-12');
+        $this->outcomeEvent($this->outcomePair('Peer outcome',$peer),400,'2024-02-12');
+        $this->outcomeEvent($this->outcomePair('Hidden outcome',$hidden),400,'2024-02-12');
+        $this->outcomeEvent($this->outcomePair('Hook restricted outcome',$hooked),400,'2024-02-12');
+        $this->task('Overdue Job',400,$this->job,'1');
+        $this->task('Future Job',400,$this->job,'1','CURDATE()+INTERVAL 1 DAY');
+        $this->task('Undated Job',400,$this->job,'1','NULL');
+        $this->task('Overdue account',200,$this->company,'1');
+        $this->db->query("UPDATE task SET purpose='relationship_follow_up' WHERE title='Overdue account'");
+        $this->task('Hidden overdue',400,$hidden,'1');
+        $this->task('Hook restricted overdue',400,$hooked,'1');
+        $this->task('Peer overdue',400,$peer,'2');
+        $_SESSION['hooks']['JO_GET_1_SQL'] = array('if ((int)$jobOrderID === '.$hooked.') return false;');
+        try
+        {
+            $mine = $this->dashboard();
+            self::assertSame('mine', $mine['scope']);
+            self::assertSame(1, $mine['myDesk']);
+            self::assertArrayNotHasKey(3, $mine['deskChoices']);
+            $known = array('conversations'=>1,'meetings'=>1,'identified'=>2,'qualified'=>1,'instructions'=>1,
+                'activeJobs'=>1,'submissions'=>1,'interviews'=>1,'offers'=>1,'placements'=>1,'overdueTasks'=>2,
+                'stale'=>1,'overdueAccounts'=>1);
+            foreach ($known as $key=>$count) self::assertSame($count,$mine['metrics'][$key]['value'],$key);
+            self::assertSame(2,$mine['cohort']['eligible']);
+            self::assertSame(1,$mine['cohort']['linked']);
+            self::assertEquals(50,$mine['cohort']['rate']);
+            self::assertSame(date('Y-m-d'),$mine['asOf']);
+            self::assertSame($mine['asOf'],$mine['cohort']['cutoff']);
+            self::assertSame(array(1),array_keys($mine['targets']['rows']));
+            // Each linked count must reconcile with native paging including zero results.
+            foreach (array(array(),array('scope'=>'everything'),array('scope'=>'desk','desk'=>'1'),
+                array('scope'=>'desk','desk'=>'2'),array('scope'=>'desk','desk'=>'0')) as $scope)
+            {
+                $dashboard = $this->dashboard($scope);
+                foreach ($dashboard['metrics'] as $key=>$metric)
+                {
+                    self::assertNotNull($metric['url'],$key);
+                    $detail = $this->reportLink($metric['url']);
+                    if (isset($detail['client']))
+                        $pager = $detail['client']['pager'];
+                    else
+                        $pager = $detail['pager'];
+                    self::assertSame($metric['value'],$pager->getTotalRows(),$key . ' ' . json_encode($scope));
+                    if ($key === 'overdueTasks')
+                    {
+                        foreach ($detail['details'] as $row) self::assertTrue($row['overdue']);
+                        self::assertSame('overdue',$detail['filters']['taskFilter']);
+                    }
+                }
+                $cohort = $this->reportLink($dashboard['cohort']['url'])['client'];
+                self::assertSame($dashboard['cohort']['eligible'],$cohort['pager']->getTotalRows());
+                self::assertSame($dashboard['cohort']['linked'],$cohort['linked']);
+                self::assertSame($dashboard['cohort']['rate'],$cohort['rate']);
+            }
+            $past = $this->dashboard(array('start'=>'2024-01-01','end'=>'2024-01-31'));
+            foreach (array('activeJobs','overdueTasks','stale','overdueAccounts','warnings') as $key)
+                self::assertSame($mine['metrics'][$key]['value'],$past['metrics'][$key]['value']);
+            self::assertSame(0,$past['metrics']['conversations']['value']);
+            self::assertNull($past['cohort']['rate']);
+            $this->access = ACCESS_LEVEL_SA;
+            $admin = $this->dashboard();
+            self::assertSame('mine',$admin['scope']);
+            self::assertSame(array(1),array_keys($admin['targets']['rows']));
+            self::assertSame($admin['metrics']['warnings']['value'],
+                $this->reportLink($admin['metrics']['warnings']['url'])['pager']->getTotalRows());
+        }
+        finally { unset($_SESSION['hooks']); }
+    }
+
+    public function testDashboardOrdinaryRecruiterTargetSelfServiceAndManagerCoverage(): void
+    {
+        $this->clientUsers();
+        $this->db->query('UPDATE user SET access_level=200 WHERE user_id=1');
+        $this->access = ACCESS_LEVEL_SA;
+        $targets = new \StageTargets();
+        $targets->save('2024-04','1',0,array('conversations'=>'4','meetings'=>'5','instructions'=>'4'),'stage-target-token');
+        $targets->save('2024-04','2',0,array('conversations'=>'8','meetings'=>'2','instructions'=>'1'),'stage-target-token');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred) VALUES
+            (200,$this->company,1,500,'2024-04-01'),(200,$this->company,1,500,'2024-04-15'),
+            (200,$this->company,1,500,'2024-04-16'),(200,$this->company,1,300,'2024-04-02'),
+            (200,$this->company,1,300,'2024-04-15'),(200,$this->company,2,500,'2024-04-02')");
+        $this->clientRequirement('Personal instruction',array('instruction'=>'2024-04-12'),$this->job,'instructed','NULL',1);
+        // Retained acquisition credit remains separate from the vacancy's current recruiter.
+        $this->db->query("UPDATE joborder SET recruiter=2 WHERE joborder_id=$this->job");
+        $this->access = ACCESS_LEVEL_EDIT;
+        $query = array('month'=>'2024-04','cutoff'=>'2024-04-15');
+        $ordinary = $this->dashboard($query);
+        self::assertSame('mine',$ordinary['scope']);
+        self::assertSame(array(1),array_keys($ordinary['targets']['rows']));
+        self::assertFalse($ordinary['targets']['canMaintain']);
+        self::assertSame(15,$ordinary['targets']['elapsed']);
+        self::assertSame('2024-04-15',$ordinary['targets']['cutoff']);
+        self::assertSame(0,$ordinary['metrics']['conversations']['value'],'Event and target periods are independent.');
+        $expected = array('conversations'=>array(2,4,2,'Green'),'meetings'=>array(2,5,2.5,'Amber'),
+            'instructions'=>array(1,4,2,'Red'));
+        foreach ($expected as $measure=>$values)
+        {
+            $row = $ordinary['targets']['rows'][1][$measure];
+            self::assertSame($values,array($row['actual'],$row['target'],$row['expected'],$row['status']));
+            self::assertFalse($row['partial']);
+            $detail = $this->reportLink($row['url']);
+            self::assertSame($row['actual'],$detail['pager']->getTotalRows());
+            self::assertSame($values,array_values(array_intersect_key($detail['rows'][1][$measure],array_flip(array('actual','target','expected','status')))));
+        }
+        foreach (array(array('scope'=>'everything'),array('scope'=>'desk','desk'=>'1')) as $scope)
+            self::assertSame(array(1),array_keys($this->dashboard($scope + $query)['targets']['rows']));
+        $this->clientJob('Readable cover vacancy', 2, 2);
+        $cover = $this->dashboard(array('scope'=>'desk','desk'=>'2') + $query);
+        self::assertSame(array(),$cover['targets']['rows']);
+        self::assertSame(0,$cover['targets']['distribution']['conversations']['visible']);
+
+        $hidden = $this->clientJob('Restricted target evidence', 3, 1, 1);
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id)
+            VALUES (200,$this->company,1,500,'2024-04-03',$hidden)");
+        $partial = $this->dashboard($query)['targets']['rows'][1]['conversations'];
+        self::assertSame(2,$partial['actual']);
+        self::assertTrue($partial['partial']);
+        self::assertSame('N/A',$partial['status']);
+
+        // Existing report oversight grant without real administrative rights.
+        $this->overrides['reports.show'] = ACCESS_LEVEL_SA;
+        self::assertSame(array(1),array_keys($this->dashboard($query)['targets']['rows']));
+        $manager = $this->dashboard(array('scope'=>'everything') + $query)['targets'];
+        self::assertArrayHasKey(2,$manager['rows']);
+        self::assertFalse($manager['canMaintain']);
+        self::assertSame(3,$manager['distribution']['conversations']['visible']);
+        self::assertSame(1,$manager['distribution']['conversations']['partial']);
+        self::assertSame(2,$manager['distribution']['conversations']['N/A']);
+        $peer = $manager['rows'][2]['conversations'];
+        self::assertSame(1,$peer['actual']);
+        self::assertSame(8,$peer['target']);
+        self::assertSame('Red',$peer['status']);
+        self::assertSame(1,$this->reportLink($peer['url'])['pager']->getTotalRows());
+        unset($this->overrides['reports.show']);
+        try
+        {
+            $this->reportLink($peer['url']);
+            self::fail('An ordinary recruiter opened the peer target link.');
+        }
+        catch (\RuntimeException $e) { self::assertSame('Contributing records unavailable.',$e->getMessage()); }
+        $this->overrides['reports.show'] = ACCESS_LEVEL_SA;
+        $this->overrides['joborders.show'] = ACCESS_LEVEL_DISABLED;
+        $limited = $this->dashboard(array('scope'=>'everything') + $query);
+        self::assertNull($limited['metrics']['instructions']['value']);
+        self::assertNull($limited['metrics']['instructions']['url']);
+        foreach (array('activeJobs','submissions','interviews','offers','placements','warnings') as $key)
+        {
+            self::assertNull($limited['metrics'][$key]['value']);
+            self::assertNull($limited['metrics'][$key]['url']);
+        }
+        self::assertNull($limited['cohort']['eligible']);
+        self::assertNull($limited['cohort']['linked']);
+        self::assertNull($limited['targets']['rows'][1]['instructions']['actual']);
+        self::assertArrayNotHasKey('instructions',$limited['targets']['rows'][2]);
+        self::assertSame(1,$limited['targets']['distribution']['instructions']['visible']);
+        self::assertSame(1,$limited['targets']['distribution']['instructions']['N/A']);
+    }
+
+    public function testDashboardEmptyScopesAndInvalidInputsPreserveNativeAccess(): void
+    {
+        $this->clientUsers();
+        $this->db->query('UPDATE user SET access_level=200 WHERE user_id=1');
+        $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred)
+            VALUES (200,$this->company,2,500,'2024-02-02')");
+        $this->clientJob('Only hidden Desk',3,4,1);
+        $cover = $this->dashboard(array('scope'=>'desk','desk'=>'2'));
+        self::assertSame(1,$cover['metrics']['conversations']['value']);
+        self::assertSame(0,$cover['metrics']['stale']['value']);
+        self::assertSame(0,$cover['metrics']['overdueTasks']['value']);
+        self::assertSame(0,$this->reportLink($cover['metrics']['stale']['url'])['client']['pager']->getTotalRows());
+        self::assertSame(0,$this->reportLink($cover['metrics']['overdueTasks']['url'])['pager']->getTotalRows());
+        $mine = $this->dashboard();
+        self::assertSame(0,$mine['metrics']['activeJobs']['value']);
+        self::assertSame(0,$this->reportLink($mine['metrics']['warnings']['url'])['pager']->getTotalRows());
+        self::assertSame(0,$this->reportLink($mine['metrics']['overdueTasks']['url'])['pager']->getTotalRows());
+        self::assertArrayNotHasKey(3,$cover['deskChoices']);
+        $myDesk = $this->dashboard(array('scope'=>'desk'));
+        self::assertSame(1,$myDesk['selectedDesk']);
+        $this->task('Unassigned follow-up',200,$this->company,'NULL');
+        $unassigned = $this->dashboard(array('scope'=>'desk','desk'=>'0'));
+        self::assertSame(1,$unassigned['metrics']['overdueTasks']['value']);
+        self::assertSame(1,$this->reportLink($unassigned['metrics']['overdueTasks']['url'])['pager']->getTotalRows());
+        foreach (array(array('scope'=>array('mine')),array('desk'=>array('1')),array('range'=>'invalid'),
+            array('scope'=>'desk','desk'=>'3'),array('scope'=>'desk','desk'=>'99999'),
+            array('month'=>'2024-13'),array('cutoff'=>'2024-03-01')) as $invalid)
+        {
+            try { $this->dashboard($invalid); self::fail('Invalid dashboard selection accepted.'); }
+            catch (\InvalidArgumentException $e) { self::assertNotSame('', $e->getMessage()); }
+        }
+        try
+        {
+            $this->report(array('view'=>'tasks','taskFilter'=>array('overdue')));
+            self::fail('Array Task selection accepted.');
+        }
+        catch (\InvalidArgumentException $e) { self::assertNotSame('', $e->getMessage()); }
+        try
+        {
+            $this->report(array('view'=>'coverage','clientScope'=>'desk','clientDesk'=>'3',
+                'dashboard'=>'1','month'=>'2024-02'));
+            self::fail('Unreachable Desk accepted in a native detail link.');
+        }
+        catch (\InvalidArgumentException $e) { self::assertNotSame('', $e->getMessage()); }
+        $this->overrides['reports.show'] = ACCESS_LEVEL_DISABLED;
+        $this->expectException(\RuntimeException::class);
+        $this->dashboard();
+    }
+
+    public function testDashboardSummaryQueryProfileAndOverduePaging(): void
+    {
+        $this->clientUsers();
+        $this->access = ACCESS_LEVEL_SA;
+        $this->db->query('UPDATE user SET access_level=400 WHERE user_id=1');
+        $this->db->query("UPDATE company SET commercial_tier='A',relationship_status='Client',
+            date_created='2024-01-01' WHERE company_id=$this->company");
+        $jobs = array($this->job);
+        for ($i = 0; $i < 30; ++$i)
+        {
+            $this->db->query("INSERT INTO company (name,owner,commercial_tier,relationship_status,date_created)
+                VALUES ('Profile company $i',1,'A','Client','2024-01-01')");
+            $company = (int) $this->db->getLastInsertID();
+            $this->db->query("INSERT INTO joborder (company_id,title,recruiter,owner,desk_id,status)
+                VALUES ($company,'Profile Job $i',1,1,1,'Active')");
+            $jobs[] = (int) $this->db->getLastInsertID();
+        }
+        // Cross the native 200-row batch boundary for Activity, Task and milestone reads.
+        $pairs = array();
+        for ($i = 0; $i < 205; ++$i)
+        {
+            $job = $jobs[$i % count($jobs)];
+            $this->db->query("INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id)
+                VALUES (200,$this->company,1,500,'2024-02-05',$job)");
+            $pairs[] = $this->outcomePair('Profile candidate '.$i,$job);
+            $this->outcomeEvent($pairs[$i],400,'2024-02-05');
+            $this->task('Profile Task '.$i,400,$job,'1',$i < 201 ? 'CURDATE()-INTERVAL 1 DAY' : 'CURDATE()+INTERVAL 1 DAY');
+        }
+        for ($i = 0; $i < 31; ++$i)
+            $this->clientRequirement('Profile requirement '.$i,array('identified'=>'2024-02-05 00:00:00'));
+
+        $scope = array('scope'=>'everything');
+        $period = array('range'=>'custom','start'=>'2024-02-01','end'=>'2024-02-29');
+        $native = function () use ($period) {
+            $this->report($period + array('view'=>'business','clientScope'=>'everything'));
+            $this->report($period + array('view'=>'coverage','clientScope'=>'everything'));
+            // The warnings view already includes the Task workload totals.
+            $this->report($period + array('view'=>'warnings'));
+            (new \StageTargets())->report(array('scope'=>'everything','month'=>'2024-02'));
+        };
+        $profile = function ($callback) {
+            $_SESSION['dashboardFixtureHookCalls'] = 0;
+            $before = (int) $this->db->getAssoc("SHOW SESSION STATUS LIKE 'Questions'")['Value'];
+            $base = memory_get_usage();
+            memory_reset_peak_usage();
+            $started = hrtime(true);
+            $callback();
+            $elapsed = (hrtime(true) - $started) / 1e6;
+            $memory = memory_get_peak_usage() - $base;
+            $after = (int) $this->db->getAssoc("SHOW SESSION STATUS LIKE 'Questions'")['Value'];
+            return array('queries'=>$after-$before-1,'milliseconds'=>round($elapsed,2),
+                'peakAdditionalBytes'=>$memory,'hookCalls'=>$_SESSION['dashboardFixtureHookCalls']);
+        };
+
+        $dashboard = $this->dashboard($scope);
+        self::assertSame(205,$dashboard['metrics']['conversations']['value']);
+        self::assertSame(205,$dashboard['metrics']['submissions']['value']);
+        self::assertSame(31,$dashboard['metrics']['activeJobs']['value']);
+        self::assertSame(31,$dashboard['metrics']['identified']['value']);
+        self::assertSame(201,$dashboard['metrics']['overdueTasks']['value']);
+        parse_str(parse_url($dashboard['metrics']['overdueTasks']['url'],PHP_URL_QUERY),$query);
+        $last = $this->report(array_replace($query,array('page'=>'999')));
+        self::assertSame(201,$last['pager']->getTotalRows());
+        self::assertSame('9',$last['filters']['page']);
+        self::assertCount(1,$last['details']);
+        self::assertSame('Profile Task 200',$last['details'][0]['title']);
+        $second = $this->report(array_replace($query,array('page'=>'2')));
+        self::assertCount(25,$second['details']);
+        self::assertSame('Profile Task 25',$second['details'][0]['title']);
+        require_once LEGACY_ROOT . '/lib/Charts.php';
+        $template = new \Template();
+        $template->assign('operations',$second);
+        ob_start();
+        try { $template->display('modules/reports/Operations.tpl'); $html = ob_get_contents(); }
+        finally { ob_end_clean(); }
+        self::assertStringContainsString('id="operations-records"',$html);
+        self::assertStringContainsString('Overdue Tasks',$html);
+        self::assertStringContainsString('taskFilter=overdue',$html);
+        self::assertStringContainsString('201 records',$html);
+        $all = $this->reportLink($this->renderedLink($html,'//a[contains(@href,"view=tasks") and normalize-space(.)="205"]'));
+        self::assertSame(205,$all['pager']->getTotalRows());
+        self::assertSame('all',$all['filters']['taskFilter']);
+        self::assertSame('1',$all['filters']['page']);
+        $overdue = $this->reportLink($this->renderedLink($html,'//a[normalize-space(.)="201 past due"]'));
+        self::assertSame(201,$overdue['pager']->getTotalRows());
+        self::assertSame('overdue',$overdue['filters']['taskFilter']);
+        $page3 = $this->reportLink($this->renderedLink($html,'//a[normalize-space(.)="Next records"]'));
+        self::assertSame(201,$page3['pager']->getTotalRows());
+        self::assertSame('3',$page3['filters']['page']);
+        self::assertSame('overdue',$page3['filters']['taskFilter']);
+
+        $measurements = array();
+        try
+        {
+            foreach (array('native','hook') as $mode)
+            {
+                if ($mode === 'hook')
+                    $_SESSION['hooks']['JO_GET_1_SQL'] = array('++$_SESSION["dashboardFixtureHookCalls"];');
+                for ($run = 0; $run < 3; ++$run)
+                {
+                    $summary = $profile(fn() => $this->dashboard($scope));
+                    $render = $profile(fn() => $this->renderReport($this->dashboard($scope),true));
+                    self::assertSame($summary['queries'],$render['queries'],'Rendering dashboard content adds no source reads.');
+                    $standalone = $profile($native);
+                    self::assertLessThan($standalone['queries'],$summary['queries']);
+                    if ($mode === 'hook')
+                    {
+                        self::assertSame(31,$summary['hookCalls'],'One installed Job Show check per readable Job in the summary.');
+                        self::assertGreaterThan($summary['hookCalls'],$standalone['hookCalls']);
+                    }
+                    $measurements[$mode][] = array('dashboard'=>$summary,'dashboardWithContent'=>$render,'separateReports'=>$standalone);
+                }
+            }
+        }
+        finally { unset($_SESSION['hooks'], $_SESSION['dashboardFixtureHookCalls']); }
+
+        // A small-team accumulated history: 240 client activities, 60 pipeline
+        // milestone events, eight requirements and 60 completed Tasks per month
+        // for 24 months. The current workload stays at 205 outstanding Tasks.
+        $month = new \DateTimeImmutable('2023-02-01');
+        for ($m = 0; $m < 24; ++$m, $month = $month->modify('+1 month'))
+        {
+            $day = $month->format('Y-m-05');
+            $date = $day . ' 12:00:00';
+            $activities = $events = $requirements = $tasks = array();
+            for ($i = 0; $i < 240; ++$i)
+            {
+                $job = $jobs[($m*240+$i)%count($jobs)];
+                $actor = $i%4===0 ? 2 : 1;
+                $type = $i%10===0 ? 300 : ($i%3===0 ? 500 : 200);
+                $activities[] = "(200,$this->company,$actor,$type,'$date',$job)";
+            }
+            for ($i = 0; $i < 60; ++$i)
+            {
+                [$candidate,$job] = $pairs[($m*60+$i)%count($pairs)];
+                $stage = array(400,500,600,800)[$i%4];
+                $events[] = "($candidate,$job,100,$stage,'$date')";
+                $tasks[] = "('Historical fixture Task $m.$i','completed','normal','general',1,1,400,$job,'$day','$date','$date')";
+            }
+            for ($i = 0; $i < 8; ++$i)
+            {
+                $hash = hash('sha256','historical-profile-'.$m.'-'.$i);
+                $requirements[] = "($this->company,'Historical requirement $m.$i','$date',1,'open','$hash','$hash')";
+            }
+            $this->db->query('INSERT INTO activity (data_item_type,data_item_id,entered_by,type,date_occurred,joborder_id) VALUES '.implode(',',$activities));
+            $this->db->query('INSERT INTO candidate_joborder_status_history (candidate_id,joborder_id,status_from,status_to,date) VALUES '.implode(',',$events));
+            $this->db->query('INSERT INTO recruitment_requirement (company_id,brief,identified_at,originator,disposition,create_key,original_request) VALUES '.implode(',',$requirements));
+            $this->db->query('INSERT INTO task (title,status,priority,purpose,assigned_to,created_by,data_item_type,data_item_id,due_date,date_created,date_modified) VALUES '.implode(',',$tasks));
+        }
+        $longPeriod = array('range'=>'custom','start'=>'2024-02-01','end'=>'2025-01-31');
+        $longNative = function () use ($longPeriod) {
+            $this->report($longPeriod + array('view'=>'business','clientScope'=>'everything'));
+            $this->report($longPeriod + array('view'=>'coverage','clientScope'=>'everything'));
+            $this->report($longPeriod + array('view'=>'warnings'));
+            (new \StageTargets())->report(array('scope'=>'everything','month'=>'2024-02'));
+        };
+        $longInput = $scope + $longPeriod;
+        $long = $this->dashboard($longInput);
+        self::assertSame(201,$long['metrics']['overdueTasks']['value']);
+        self::assertGreaterThan(205,$long['metrics']['conversations']['value']);
+        self::assertSame(31+12*8,$long['metrics']['identified']['value']);
+        $longMeasurements = array();
+        try
+        {
+            foreach (array('native','hook') as $mode)
+            {
+                if ($mode === 'hook')
+                    $_SESSION['hooks']['JO_GET_1_SQL'] = array('++$_SESSION["dashboardFixtureHookCalls"];');
+                for ($run = 0; $run < 3; ++$run)
+                {
+                    $summary = $profile(fn() => $this->dashboard($longInput));
+                    $render = $profile(fn() => $this->renderReport($this->dashboard($longInput),true));
+                    $separate = $profile($longNative);
+                    self::assertSame($summary['queries'],$render['queries']);
+                    self::assertLessThan($separate['queries'],$summary['queries']);
+                    if ($mode === 'hook') self::assertSame(31,$summary['hookCalls']);
+                    $longMeasurements[$mode][] = array('dashboard'=>$summary,'dashboardWithContent'=>$render,'separateReports'=>$separate);
+                }
+            }
+        }
+        finally { unset($_SESSION['hooks'], $_SESSION['dashboardFixtureHookCalls']); }
+        if (getenv('OPENCATS_7B5_PROFILE') === '1')
+        {
+            fwrite(STDERR, "
+7b-5B baseline profile " . json_encode($measurements,JSON_THROW_ON_ERROR) . "
+");
+            fwrite(STDERR, "7b-5B accumulated-history profile " . json_encode($longMeasurements,JSON_THROW_ON_ERROR) . "
+");
+        }
+    }
+
     public function testClientCoverageUsesCurrentOwnerAndSharedPolicyAcrossScopes(): void
     {
         $this->clientUsers();
@@ -779,6 +1311,14 @@ class OperationsReportTest extends DatabaseTestCase
         $day = $this->clientReport('business', array('start'=>'2024-02-29','end'=>'2024-02-29','clientMetric'=>'cohort'));
         self::assertSame(array('At local midnight','Before the next midnight'), array_column($day['details'], 'title'));
         self::assertSame(2, $day['totals']['cohort']);
+        $projected = $this->dashboard(array('start'=>'2024-02-29','end'=>'2024-02-29'));
+        self::assertSame(2,$projected['cohort']['eligible']);
+        $rendered = $this->renderReport($projected,true);
+        $tasks = $this->reportLink($this->renderedLink($rendered,'//*[@id="dashboard-overdueTasks"]/a'));
+        $next = $this->reportLink($this->renderedLink($this->renderReport($tasks),'//a[normalize-space(.)="Overview"]'));
+        self::assertSame('2024-02-29',$next['filters']['end']);
+        self::assertSame('1',$next['filters']['dashboard']);
+        self::assertSame('1',$next['filters']['recruiter']);
 
         $today = new \DateTimeImmutable(date('Y-m-d', time() + 19800));
         $policyStart = $today->modify('-14 days')->format('Y-m-d');

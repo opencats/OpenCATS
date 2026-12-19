@@ -87,6 +87,9 @@ $rowCue = function ($row) use ($f) {
 <form method="get" action="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>" class="card card-body p-2 mb-2">
     <input type="hidden" name="m" value="reports"><input type="hidden" name="a" value="reports">
     <input type="hidden" name="view" value="<?php echo Template::escapeAttr($f['view']); ?>">
+    <?php foreach (array('dashboard','month','cutoff') as $key): if (isset($f[$key])): ?>
+    <input type="hidden" name="<?php echo $key; ?>" value="<?php echo Template::escapeAttr($f[$key]); ?>">
+    <?php endif; endforeach; ?>
     <?php if ($client): ?><input type="hidden" name="clientMetric" value="<?php echo Template::escapeAttr($f['clientMetric']); ?>"><?php endif; ?>
     <?php if ($f['view']==='conversion'): ?><input type="hidden" name="progress" value="<?php echo Template::escapeAttr($f['progress']); ?>"><?php endif; ?>
     <?php if ($f['view']==='outcomes'): foreach (array('milestone','outcomeSort','outcomeDirection') as $key): ?>
@@ -115,17 +118,44 @@ $rowCue = function ($row) use ($f) {
         <?php foreach ($op['choices'][$key] as $id=>$name): ?><option value="<?php echo (int) $id; ?>" <?php if ($f[$key] !== 'all' && (int) $f[$key] === (int) $id) echo 'selected'; ?>><?php echo $e($key === 'desk' ? $deskLabel($name) : $name); ?></option><?php endforeach; ?>
 </select></div>
         <?php endforeach; endif; ?>
+        <?php if ($f['view']==='tasks'): ?>
+        <div class="col-6 col-md"><label class="form-label small mb-1" for="ops-taskFilter">Task details</label>
+            <select id="ops-taskFilter" name="taskFilter" class="form-select form-select-sm">
+                <option value="all"<?php if ($f['taskFilter']==='all') echo ' selected'; ?>>All outstanding</option>
+                <option value="overdue"<?php if ($f['taskFilter']==='overdue') echo ' selected'; ?>>Overdue only</option>
+            </select>
+        </div>
+        <?php endif; ?>
         <div class="col-12 col-md-auto"><button class="btn btn-sm btn-success" type="submit">Apply filters</button></div>
     </div>
 </form>
 <nav class="d-flex flex-wrap gap-2 mb-2" aria-label="Operational reports">
+<?php
+$dashboardQuery = array('m'=>'reports','a'=>'managementDashboard');
+if (isset($f['dashboard']))
+{
+    $dashboardQuery += array_intersect_key($f, array_flip(array('range','start','end','month','cutoff')));
+    if ($client)
+        $dashboardQuery += array('scope'=>$f['clientScope'],'desk'=>$f['clientDesk']);
+    elseif (!in_array($f['view'],array('outcomes','conversion'),true))
+        $dashboardQuery += array('scope'=>$f['recruiter']===(string) $_SESSION['CATS']->getUserID() ? 'mine' :
+            ($f['desk']!=='all' ? 'desk' : 'everything'),'desk'=>$f['desk']==='all' ? 'auto' : $f['desk']);
+}
+?>
+<a class="btn btn-sm btn-outline-primary" href="<?php echo Template::escapeAttr(CATSUtility::getIndexName() . '?' . http_build_query($dashboardQuery)); ?>">Management Dashboard</a>
 <?php foreach (array('overview'=>'Overview','activity'=>'Activity & Engagement','jobs'=>'Desk Workload','tasks'=>'Follow-up & Candidate Care','warnings'=>'Warnings & Follow-up','outcomes'=>'Recruitment Progress & Outcomes','conversion'=>'Candidate Progress & Conversion',
     'coverage'=>'Client Relationship Coverage','business'=>'Business Development and Client Pipeline') as $view=>$label):
     $reset = array('outcomes','conversion','coverage','business');
     $nav = array('view'=>$view,'page'=>'1',
         'recruiter'=>in_array($view,$reset,true) || in_array($f['view'],$reset,true) ? 'all' : $f['recruiter'],
         'desk'=>in_array($view,$reset,true) || in_array($f['view'],$reset,true) ? 'all' : $f['desk']);
-    if ($view !== $f['view']) $nav += array('clientScope'=>null,'clientDesk'=>null,'clientMetric'=>null);
+    if ($view !== $f['view'])
+    {
+        // Operational views share the recruiter/responsibility and linked Job Desk
+        // dimensions. Keep the dashboard calendar context even when a specialist
+        // view needs its native scope reset.
+        $nav += array('clientScope'=>null,'clientDesk'=>null,'clientMetric'=>null,'taskFilter'=>null);
+    }
 ?>
 <a class="btn btn-sm <?php echo $view===$f['view'] ? 'btn-success' : 'btn-outline-secondary'; ?>" <?php if ($view===$f['view']) echo 'aria-current="page"'; ?> href="<?php echo Template::escapeAttr($url($nav)); ?>"><?php echo $label; ?></a>
 <?php endforeach; ?>
@@ -134,17 +164,22 @@ $rowCue = function ($row) use ($f) {
 <?php if ($client): include __DIR__ . '/ClientOperations.tpl'; elseif ($f['view']==='conversion'): include __DIR__ . '/Conversion.tpl'; elseif ($f['view']==='outcomes'): include __DIR__ . '/Outcomes.tpl'; else: ?>
 <div class="row g-2 mb-2">
 <?php foreach (array('activity'=>'Recorded activity','tasks'=>'Outstanding tasks','jobs'=>'Active Job Orders','warnings'=>'Records needing attention') as $key=>$label): ?>
-<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body py-2 px-3"><div class="small"><?php echo $label; ?></div><div class="h4 mb-0"><?php if ($op['available'][$key]): ?><a href="<?php echo Template::escapeAttr($url(array('view'=>$key,'page'=>'1'))); ?>"><?php echo $value($key); ?></a><?php else: ?>N/A<?php endif; ?></div>
-<div class="small text-body-secondary"><?php echo !$op['available'][$key] ? 'Not available with your access' :
-    ($key==='tasks' ? $op['totals']['overdue'] . ' past due · current' :
+<div class="col-6 col-xl-3"><div class="card h-100"><div class="card-body py-2 px-3"><div class="small"><?php echo $label; ?></div><div class="h4 mb-0"><?php if ($op['available'][$key]): ?><a href="<?php echo Template::escapeAttr($url(array('view'=>$key,'page'=>'1','taskFilter'=>$key==='tasks' ? 'all' : null))); ?>"><?php echo $value($key); ?></a><?php else: ?>N/A<?php endif; ?></div>
+<div class="small text-body-secondary"><?php if ($key==='tasks' && $op['available'][$key]): ?>
+<a href="<?php echo Template::escapeAttr($url(array('view'=>'tasks','taskFilter'=>'overdue','page'=>'1')) . '#operations-records'); ?>"><?php echo (int) $op['totals']['overdue']; ?> past due</a> · current
+<?php else: echo !$op['available'][$key] ? 'Not available with your access' :
     ($key==='warnings' ? 'Current · each record counted once' :
-    ($key==='jobs' ? 'Current · Active job workload' : 'Selected dates · includes status changes'))); ?></div>
+    ($key==='jobs' ? 'Current · Active job workload' : 'Selected dates · includes status changes')); endif; ?></div>
 </div></div></div>
 <?php endforeach; ?>
 </div>
-<?php if ($f['view']==='overview' && isset($op['outcomes'])): $out=$op['outcomes']; ?>
+<?php if ($f['view']==='overview' && isset($op['outcomes'])):
+    $out=$op['outcomes'];
+    $outcomeLink=array('view'=>'outcomes','page'=>'1','recruiter'=>'all');
+    if (isset($f['dashboard'])) $outcomeLink['desk']='all';
+?>
 <section class="card mb-2" aria-labelledby="outcomes-overview"><div class="card-body p-2">
-<h2 id="outcomes-overview" class="h6 mb-1"><a href="<?php echo Template::escapeAttr($url(array('view'=>'outcomes','page'=>'1','recruiter'=>'all'))); ?>">Recruitment outcomes</a></h2>
+<h2 id="outcomes-overview" class="h6 mb-1"><a href="<?php echo Template::escapeAttr($url($outcomeLink)); ?>">Recruitment outcomes</a></h2>
 <p class="small mb-1">Selected dates · distinct candidate–job pairs per recorded milestone. Event actor Unknown; current Job Desk classification.</p>
 <div class="d-flex flex-wrap gap-3 small">
 <?php foreach ($out['definitions'] as $key=>$definition): ?><span><?php echo $e($definition['label']); ?>: <strong><?php echo $out['available'][$key] ? $out['totals'][$key] : 'N/A'; ?></strong><?php if ($out['available'][$key]): ?> · comparable current <?php echo $out['changes'][$key]['current']; ?> · previous <?php echo $out['changes'][$key]['previous']; ?> · change <?php echo ($out['changes'][$key]['absolute']>0?'+':'').$out['changes'][$key]['absolute']; ?><?php endif; ?></span><?php endforeach; ?>
@@ -161,7 +196,7 @@ $rowCue = function ($row) use ($f) {
 <h3 class="h6 mb-1">Outstanding Tasks by recruiter</h3>
 <?php if ($op['available']['tasks']): $taskRows=$chartRows('recruiter',6,'tasks'); ?>
 <?php echo Charts::render('operations-task-workload', Charts::operationsTasks($taskRows)); ?>
-<p class="small mb-2"><?php echo count($taskRows); ?> of <?php echo count($op['groups']['recruiter']); ?> recruiters shown, ordered by overdue then outstanding work; Unassigned is retained where present. <a href="<?php echo Template::escapeAttr($url(array('view'=>'tasks','page'=>'1'))); ?>">Inspect outstanding Tasks</a></p>
+<p class="small mb-2"><?php echo count($taskRows); ?> of <?php echo count($op['groups']['recruiter']); ?> recruiters shown, ordered by overdue then outstanding work; Unassigned is retained where present. <a href="<?php echo Template::escapeAttr($url(array('view'=>'tasks','page'=>'1','taskFilter'=>'all'))); ?>">Inspect outstanding Tasks</a></p>
 <?php else: ?><p>N/A — Task figures are not available with your access.</p><?php endif; ?>
 <?php elseif ($f['view']==='jobs'): ?>
 <h3 class="h6 mb-1">Active Job Orders by Desk</h3>
@@ -244,7 +279,7 @@ $chart = Charts::comparison('Recorded activity by week', $weekLabels, array_valu
 </div></section>
 <?php endif; ?>
 <?php if ($f['view']!=='overview'): ?>
-<section class="card"><h2 class="card-header h6 mb-0"><?php echo $e(array('activity'=>'Recorded Activity — Details','jobs'=>'Desk Workload — Active Jobs','tasks'=>'Follow-up & Candidate Care — Outstanding Tasks','warnings'=>'Warnings & Follow-up — Records Needing Attention')[$f['view']]); ?></h2>
+<section class="card" id="operations-records"><h2 class="card-header h6 mb-0"><?php echo $e(array('activity'=>'Recorded Activity — Details','jobs'=>'Desk Workload — Active Jobs','tasks'=>($f['taskFilter'] ?? 'all')==='overdue' ? 'Follow-up & Candidate Care — Overdue Tasks' : 'Follow-up & Candidate Care — Outstanding Tasks','warnings'=>'Warnings & Follow-up — Records Needing Attention')[$f['view']]); ?></h2>
 <div class="card-body p-2">
 <?php if ($f['view']==='tasks'): ?><p class="small">Outstanding tasks include work not started and work in progress. Past-due tasks need follow-up; missing due dates are shown as Unknown.</p><?php endif; ?>
 <?php if ($f['view']==='jobs'): ?><p class="small">Active jobs by recruiter and job desk. Created dates show when records were added; see Warnings & Follow-up for jobs flagged for attention.</p><?php endif; ?>
@@ -257,7 +292,7 @@ $chart = Charts::comparison('Recorded activity by week', $weekLabels, array_valu
 <nav class="small d-flex gap-2" aria-label="Contributing records pages"><span><?php echo $op['pager']->getTotalRows(); ?> records · page <?php echo (int) $f['page']; ?> of <?php echo $op['pager']->getTotalPages(); ?></span>
 <?php if ((int) $f['page']>1): ?><a href="<?php echo Template::escapeAttr($url(array('page'=>(int) $f['page']-1))); ?>">Previous records</a><?php endif; ?>
 <?php if ((int) $f['page']<$op['pager']->getTotalPages()): ?><a href="<?php echo Template::escapeAttr($url(array('page'=>(int) $f['page']+1))); ?>">Next records</a><?php endif; ?>
-<a class="ms-auto" href="<?php echo Template::escapeAttr($url(array('view'=>'overview','page'=>'1'))); ?>">Return to overview</a></nav>
+<a class="ms-auto" href="<?php echo Template::escapeAttr($url(array('view'=>'overview','page'=>'1','taskFilter'=>null))); ?>">Return to overview</a></nav>
 <?php endif; ?>
 </div></section>
 <?php endif; ?>

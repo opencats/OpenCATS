@@ -170,7 +170,7 @@ class StageTargets
         return compact('actual', 'target', 'expected', 'status');
     }
 
-    public function report($query)
+    public function report($query, ?JobOrders $reportJobs = null, $allowEmptyDesk = false)
     {
         $viewer = $this->viewer();
         $manager = $this->session->getAccessLevel('reports.show') >= ACCESS_LEVEL_SA;
@@ -223,7 +223,7 @@ class StageTargets
             $deskChoices[$id] = $allDesks[$id] ?? ('Former Desk #' . $id);
         }
         asort($deskChoices, SORT_NATURAL | SORT_FLAG_CASE);
-        if ($scope === 'desk' && !isset($deskChoices[$selectedDesk]))
+        if ($scope === 'desk' && !$allowEmptyDesk && !isset($deskChoices[$selectedDesk]))
             throw new InvalidArgumentException('Stage targets Desk unavailable.');
         $users = array_filter($users, fn($user) => match ($scope) {
             'mine' => (int) $user['user_id'] === $viewer,
@@ -248,9 +248,9 @@ class StageTargets
             $lastPage[] = $row;
             if ($index >= $pageStart && $index < $pageStart + 25) $details[] = $row;
         };
-        $jobs = new JobOrders();
+        $jobs = $reportJobs ?? new JobOrders();
         $actors = array_keys($users);
-        if ($cutoff !== null && $canActivity)
+        if ($actors && $cutoff !== null && $canActivity)
         {
             foreach ((new ActivityEntries())->getOperationsRows($start, $cutoff, $jobs, $actors) as $activity)
             {
@@ -258,7 +258,7 @@ class StageTargets
                 $add((int) $activity['actor'], $key, $activity);
             }
         }
-        if ($cutoff !== null && $canInstructions)
+        if ($actors && $cutoff !== null && $canInstructions)
         {
             foreach ((new RecruitmentRequirements())->getStageTargetRows($start, $cutoff, $jobs, $actors) as $instruction)
                 $add((int) $instruction['acquirer'], 'instructions', $instruction);

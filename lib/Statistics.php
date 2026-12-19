@@ -57,10 +57,28 @@ class Statistics
         $clientView = self::CLIENT_REPORT_METRICS[is_string($input['view'] ?? null) ? $input['view'] : ''] ?? null;
         if ($clientView)
             $filters += array('clientScope'=>'mine', 'clientDesk'=>'auto', 'clientMetric'=>array_key_first(reset($clientView)));
+        if (($input['view'] ?? null) === 'tasks')
+            $filters['taskFilter'] = 'all';
+        if (array_key_exists('dashboard', $input))
+        {
+            if ($input['dashboard'] !== '1') throw new InvalidArgumentException('Invalid dashboard selection.');
+            $filters['dashboard'] = '1';
+            $filters['month'] = '';
+            if (array_key_exists('cutoff', $input)) $filters['cutoff'] = '';
+        }
         foreach ($filters as $key => $default)
         {
             if (isset($input[$key]) && !is_string($input[$key])) throw new InvalidArgumentException('Invalid reporting filter.');
             if (isset($input[$key])) $filters[$key] = $input[$key];
+        }
+        if (isset($filters['taskFilter']) && !in_array($filters['taskFilter'], array('all','overdue'), true))
+            throw new InvalidArgumentException('Invalid Task reporting selection.');
+        if (isset($filters['dashboard']))
+        {
+            include_once(LEGACY_ROOT . '/lib/StageTargets.php');
+            StageTargets::month($filters['month']);
+            if (isset($filters['cutoff']) && !DateUtility::isValidDatabaseDateTime($filters['cutoff'] . ' 00:00:00'))
+                throw new InvalidArgumentException('Invalid dashboard target cutoff.');
         }
         if (!in_array($filters['range'], array('week','month','quarter','custom'), true) ||
             (!$clientView && !in_array($filters['view'], array('overview','activity','jobs','tasks','warnings','outcomes','conversion'), true)))
@@ -81,7 +99,7 @@ class Statistics
                 (!preg_match('/^(0|[1-9][0-9]*)$/D', $filters[$field]) || strlen($filters[$field]) > 10 || $filters[$field] > 2147483647))
                 throw new InvalidArgumentException('Invalid reporting scope.');
         if ($filters['page'] === '0' || $filters['comparisonPage'] === '0') throw new InvalidArgumentException('Invalid reporting page.');
-        $today = new DateTimeImmutable($clientView ?
+        $today = new DateTimeImmutable(($clientView || isset($filters['dashboard'])) ?
             date('Y-m-d', time() + (int) ($_SESSION['CATS']->getTimeZoneOffset() * 3600)) :
             DateUtility::getAdjustedDate('Y-m-d'));
         if ($filters['range'] !== 'custom')
@@ -125,16 +143,8 @@ class Statistics
     /** Native read population only. Ownership and Desk selections never grant access. */
     public function getOperations($filters)
     {
-        include_once(LEGACY_ROOT . '/lib/Tasks.php');
-        include_once(LEGACY_ROOT . '/lib/ActivityEntries.php');
-        include_once(LEGACY_ROOT . '/lib/WarningReviews.php');
-        include_once(LEGACY_ROOT . '/lib/Pager.php');
         $filters = self::operationsFilters($filters);
-        if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() || $_SESSION['CATS']->getUserID() <= 0 ||
-            $_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ)
-            throw new RuntimeException('Reports unavailable.');
-        $actor = $this->_db->getAssoc('SELECT access_level FROM user WHERE user_id = ' . (int) $_SESSION['CATS']->getUserID());
-        if (!$actor || $actor['access_level'] <= ACCESS_LEVEL_DISABLED) throw new RuntimeException('Reports unavailable.');
+        $this->authorizeOperations();
         if (isset(self::CLIENT_REPORT_METRICS[$filters['view']])) return $this->getClientOperations($filters);
         if ($filters['view'] === 'conversion')
         {
@@ -146,7 +156,167 @@ class Statistics
             $outcomes = $this->getRecruitmentOutcomes($filters);
             return array('filters'=>$filters, 'choices'=>$outcomes['choices'], 'outcomes'=>$outcomes);
         }
+        return $this->getOperationalReport($filters, new JobOrders());
+    }
+
+    private function authorizeOperations()
+    {
+        include_once(LEGACY_ROOT . '/lib/Tasks.php');
+        include_once(LEGACY_ROOT . '/lib/ActivityEntries.php');
+        include_once(LEGACY_ROOT . '/lib/WarningReviews.php');
+        include_once(LEGACY_ROOT . '/lib/Pager.php');
+        if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() || $_SESSION['CATS']->getUserID() <= 0 ||
+            $_SESSION['CATS']->getAccessLevel('reports.show') < ACCESS_LEVEL_READ)
+            throw new RuntimeException('Reports unavailable.');
+        $actor = $this->_db->getAssoc('SELECT access_level, desk_id, is_demo FROM user WHERE user_id = ' . (int) $_SESSION['CATS']->getUserID());
+        if (!$actor || $actor['access_level'] <= ACCESS_LEVEL_DISABLED) throw new RuntimeException('Reports unavailable.');
+        return $actor;
+    }
+
+    /**
+     * Shared summaries for the Reports management dashboard. Every count and link uses the
+     * native report's population, including the independently authorised target results.
+     */
+    public function getManagementDashboard($input)
+    {
+        $actor = $this->authorizeOperations();
+        include_once(LEGACY_ROOT . '/lib/StageTargets.php');
+        foreach (array('scope', 'desk', 'range', 'start', 'end', 'month', 'cutoff') as $key)
+            if (array_key_exists($key, $input) && !is_string($input[$key]))
+                throw new InvalidArgumentException('Invalid dashboard selection.');
+        $viewer = (int) $_SESSION['CATS']->getUserID();
+        $scope = $input['scope'] ?? 'mine';
+        $desk = $input['desk'] ?? 'auto';
+        $period = array_intersect_key($input, array_flip(array('range','start','end')));
+        $businessFilters = self::operationsFilters($period + array('view'=>'business', 'clientScope'=>$scope, 'clientDesk'=>$desk));
+        $period = array_intersect_key($businessFilters, array_flip(array('range','start','end')));
+        $myDesk = max(0, (int) $actor['desk_id']);
+        $selectedDesk = $desk === 'auto' ? $myDesk : (int) $desk;
+        $clients = array('clientScope'=>$scope, 'clientDesk'=>(string) $selectedDesk);
+        // The common event dates have already been validated on the client report's
+        // session calendar. The current workload uses its existing native clock.
+        $operational = $period + array('view'=>'warnings','page'=>'1',
+            'recruiter'=>$scope === 'mine' ? (string) $viewer : 'all',
+            'desk'=>$scope === 'desk' ? (string) $selectedDesk : 'all');
+
+        $targetQuery = array_intersect_key($input, array_flip(array('month','cutoff'))) +
+            array('scope'=>$scope, 'desk'=>(string) $selectedDesk);
+        $jobs = new JobOrders();
+        $targets = null;
+        try
+        {
+            // A Desk can be valid in another report yet have no eligible target users.
+            $targets = (new StageTargets())->report($targetQuery, $jobs, true);
+        }
+        catch (RuntimeException $e)
+        {
+            // Demo accounts are excluded from the native target population.
+            if (!$actor['is_demo'] || $e->getMessage() !== 'Stage targets unavailable.') throw $e;
+        }
+        $now = time();
+        $business = $this->getClientOperations($businessFilters, true, $jobs, $now);
+        $coverage = $this->getClientOperations(self::operationsFilters(array_replace($period, array('range'=>'custom')) +
+            $clients + array('view'=>'coverage')), true, $jobs, $now);
+        $work = $this->getOperationalReport($operational, $jobs, true);
+        $deskChoices = $business['deskChoices'] + $coverage['deskChoices'] + $work['choices']['desk'] +
+            ($targets['deskChoices'] ?? array());
+        // The suggested Desk remains valid even when no source contributes a row.
+        if (!isset($deskChoices[$myDesk]))
+        {
+            $desks = array_column((new Desks())->getAll(true), 'name', 'deskID');
+            $deskChoices[$myDesk] = $myDesk === 0 ? 'Unassigned Desk' : ($desks[$myDesk] ?? ('Former Desk #' . $myDesk));
+        }
+        if ($scope === 'desk' && !isset($deskChoices[$selectedDesk]))
+            throw new InvalidArgumentException('Dashboard Desk unavailable.');
+        if (isset($deskChoices[0])) $deskChoices[0] = 'Unassigned Desk';
+        asort($deskChoices, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $month = $targets['month'] ?? StageTargets::month($input['month'] ?? substr($business['asOf'], 0, 7));
+        $cutoff = $targets['cutoff'] ?? null;
+        // Preserve the explicitly selected dates in links, even if the calendar rolls over.
+        $detailPeriod = array('range'=>'custom', 'start'=>$period['start'], 'end'=>$period['end']);
+        $context = array('dashboard'=>'1', 'month'=>$month);
+        if ($cutoff !== null) $context['cutoff'] = $cutoff;
+        $url = fn($params, $fragment = '') => CATSUtility::getIndexName() . '?' .
+            http_build_query(array('m'=>'reports') + $params) . $fragment;
+        $operationsURL = fn($params, $fragment = '') => $url(array('a'=>'reports') + $params + $detailPeriod + $context, $fragment);
+        $metrics = array();
+        foreach (array(
+            'business'=>array('conversations','meetings','identified','qualified','instructions','activeJobs','submissions','interviews','offers','placements'),
+            'coverage'=>array('stale','overdue')
+        ) as $view=>$keys)
+        {
+            $report = $view === 'business' ? $business : $coverage;
+            foreach ($keys as $key)
+            {
+                $value = $report['totals'][$key];
+                $metrics[$view === 'coverage' && $key === 'overdue' ? 'overdueAccounts' : $key] =
+                    array('value'=>$value, 'url'=>$value === null ? null :
+                        $operationsURL(array('view'=>$view, 'clientMetric'=>$key) + $clients, '#client-records'));
+            }
+        }
+        foreach (array('overdue'=>'tasks', 'warnings'=>'warnings') as $key=>$view)
+        {
+            $value = $work['available'][$view] ? $work['totals'][$key] : null;
+            $params = array('view'=>$view, 'recruiter'=>$operational['recruiter'], 'desk'=>$operational['desk']);
+            if ($view === 'tasks') $params['taskFilter'] = 'overdue';
+            $metrics[$key === 'overdue' ? 'overdueTasks' : 'warnings'] = array('value'=>$value,
+                'url'=>$value === null ? null : $operationsURL($params, '#operations-records'));
+        }
+        $cohort = array('eligible'=>$business['totals']['cohort'], 'linked'=>$business['totals']['cohort'] === null ? null : $business['linked'],
+            'rate'=>$business['rate'], 'cutoff'=>$business['asOf'],
+            'url'=>$business['totals']['cohort'] === null ? null :
+                $operationsURL(array('view'=>'business', 'clientMetric'=>'cohort') + $clients, '#client-records'));
+
+        if ($targets !== null)
+        {
+            $targetParams = array('a'=>'stageTargets','month'=>$month,'cutoff'=>$cutoff,'scope'=>$scope,'desk'=>(string) $selectedDesk);
+            // No link to a Desk the native target report cannot select. The personal report remains available.
+            $targets['urlScope'] = $scope;
+            if ($scope === 'desk' && !isset($targets['deskChoices'][$selectedDesk]))
+            {
+                $targets['urlScope'] = 'mine';
+                $targets['url'] = $url(array_replace($targetParams, array('scope'=>'mine','desk'=>'auto')));
+            }
+            else $targets['url'] = $url($targetParams);
+            $targets['canViewPeers'] = $_SESSION['CATS']->getAccessLevel('reports.show') >= ACCESS_LEVEL_SA;
+            $targets['distribution'] = array();
+            foreach (StageTargets::MEASURES as $measure=>$label)
+            {
+                $distribution = array('Green'=>0, 'Amber'=>0, 'Red'=>0, 'N/A'=>0, 'visible'=>0, 'partial'=>0);
+                foreach ($targets['rows'] as $id=>&$row)
+                {
+                    if (!isset($row[$measure])) continue;
+                    ++$distribution[$row[$measure]['status']];
+                    ++$distribution['visible'];
+                    if ($row[$measure]['partial']) ++$distribution['partial'];
+                    $row[$measure]['url'] = $row[$measure]['actual'] === null ? null :
+                        $url($targetParams + array('recruiter'=>(string) $id, 'measure'=>$measure), '#target-records');
+                }
+                unset($row);
+                $targets['distribution'][$measure] = $distribution;
+            }
+            unset($targets['details'], $targets['pager'], $targets['measure'], $targets['recruiter']);
+        }
+        return array('scope'=>$scope, 'desk'=>$desk, 'selectedDesk'=>$selectedDesk, 'myDesk'=>$myDesk,
+            'deskChoices'=>$deskChoices, 'period'=>$period, 'asOf'=>$business['asOf'],
+            'workAsOf'=>$work['asOf'], 'targetMonth'=>$month, 'targetCutoff'=>$cutoff,
+            'targetCutoffFilter'=>$input['cutoff'] ?? '',
+            'metrics'=>$metrics, 'cohort'=>$cohort, 'targets'=>$targets);
+    }
+
+    /** A contributing Desk from a different dashboard section may have zero rows here. */
+    private function dashboardDeskName($filters, $desk)
+    {
+        $input = array_intersect_key($filters, array_flip(array('range','start','end','month','cutoff')));
+        $dashboard = $this->getManagementDashboard($input + array('scope'=>'desk','desk'=>(string) $desk));
+        return $dashboard['deskChoices'][$desk];
+    }
+
+    private function getOperationalReport($filters, JobOrders $reportJobs, $summary = false)
+    {
         $can = fn($key) => $_SESSION['CATS']->getAccessLevel($key) >= ACCESS_LEVEL_READ;
+        $asOf = DateUtility::getAdjustedDate('Y-m-d');
         $available = array('activity' => $can('activity.listByViewDataGrid'),
             'jobs' => $can('joborders.list') && $can('joborders.show'),
             'tasks' => $can('tasks.list') && $can('tasks.show'));
@@ -156,12 +326,12 @@ class Statistics
         $groups = array('recruiter'=>array(), 'desk'=>array());
         $choices = array('recruiter'=>array(), 'desk'=>array());
         // Zero-activity users are included only as comparison labels, never as authority.
-        $users = $this->_db->getAllAssoc("SELECT user_id, CONCAT_WS(' ',first_name,last_name) AS name, access_level FROM user ORDER BY first_name,last_name,user_id");
+        $users = $this->_db->getAllAssoc("SELECT user_id, CONCAT_WS(' ',first_name,last_name) AS name, access_level, desk_id FROM user ORDER BY first_name,last_name,user_id");
         $userNames = array_column($users, 'name', 'user_id');
         $userNames[0] = 'Unassigned';
         $deskNames = array_column((new Desks())->getAll(true), 'name', 'deskID');
         $deskNames[0] = 'Unassigned / no Job Desk';
-        $details = array();
+        $details = $lastPage = array();
         $detailCount = 0;
         $trend = array();
         $dispositions = array('remind_later'=>array(), 'close'=>array(), 'reappeared'=>array());
@@ -170,8 +340,8 @@ class Statistics
         $warningJobs = array();
         $offset = ((int) $filters['page'] - 1) * 25;
         $empty = array('activity'=>0,'calls'=>0,'conversations'=>0,'emails'=>0,'meetings'=>0,'statusChanges'=>0,'other'=>0,'jobs'=>0,'tasks'=>0,'overdue'=>0,'warnings'=>0);
-        $add = function ($kind, $row) use (&$totals, &$groups, &$choices, &$details, &$detailCount, &$trend,
-            $filters, $offset, $empty, $userNames, $deskNames) {
+        $add = function ($kind, $row) use (&$totals, &$groups, &$choices, &$details, &$lastPage, &$detailCount, &$trend,
+            $filters, $offset, $empty, $userNames, $deskNames, $summary) {
             $actor = max(0, (int) ($row['actor'] ?? 0));
             $desk = max(0, (int) ($row['desk'] ?? 0));
             // Filter options are derived from readable contributing records before scope filtering.
@@ -180,6 +350,8 @@ class Statistics
             if (($filters['recruiter'] !== 'all' && (int) $filters['recruiter'] !== $actor) ||
                 ($filters['desk'] !== 'all' && (int) $filters['desk'] !== $desk)) return false;
             ++$totals[$kind];
+            if ($kind === 'tasks' && $row['overdue']) ++$totals['overdue'];
+            if ($summary) return true;
             foreach (array('recruiter'=>$actor,'desk'=>$desk) as $dimension=>$key)
             {
                 if (!isset($groups[$dimension][$key])) $groups[$dimension][$key] = $empty;
@@ -197,18 +369,20 @@ class Statistics
                         ++$groups[$dimension][$key]['other'];
                 }
             }
-            if ($kind === 'tasks' && $row['overdue']) ++$totals['overdue'];
             if ($kind === 'activity') $trend[$row['sourceDate']] = ($trend[$row['sourceDate']] ?? 0) + 1;
-            if ($filters['view'] === $kind)
+            if ($filters['view'] === $kind &&
+                ($kind !== 'tasks' || ($filters['taskFilter'] ?? 'all') !== 'overdue' || $row['overdue']))
             {
-                if ($detailCount >= $offset && $detailCount < $offset + 25)
-                    $details[] = $row + array('actorName'=>$userNames[$actor] ?? ('Former user #' . $actor),
-                        'deskName'=>$deskNames[$desk] ?? ('Former Desk #' . $desk));
+                $row += array('actorName'=>$userNames[$actor] ?? ('Former user #' . $actor),
+                    'deskName'=>$deskNames[$desk] ?? ('Former Desk #' . $desk));
+                if ($detailCount % 25 === 0) $lastPage = array();
+                $lastPage[] = $row;
+                if ($detailCount >= $offset && $detailCount < $offset + 25) $details[] = $row;
                 ++$detailCount;
             }
             return true;
         };
-        foreach ((new ActivityEntries())->getOperationsRows($filters['start'], $filters['end']) as $row)
+        if (!$summary) foreach ((new ActivityEntries())->getOperationsRows($filters['start'], $filters['end']) as $row)
         {
             $module = array(100=>'candidates',200=>'companies',300=>'contacts',400=>'joborders')[(int) $row['dataItemType']];
             $row['url'] = CATSUtility::getIndexName() . '?m=' . $module . '&a=show&' .
@@ -230,14 +404,14 @@ class Statistics
                     ($filters['desk'] === 'all' || (int) $filters['desk'] === $deskID)) ++$comparison['previous'];
             }
         }
-        foreach ((new JobOrders())->getOperationsRows(true) as $row)
+        if (!$summary) foreach ($reportJobs->getOperationsRows(true) as $row)
         {
             $row['url'] = CATSUtility::getIndexName() . '?m=joborders&a=show&jobOrderID=' . (int) $row['id'];
             $add('jobs', $row);
         }
         // Resolve Task Desk through its readable explicit Job or pipeline; never through assignee membership.
         $batch = array();
-        $consume = function ($batch) use ($add, $can) {
+        $consume = function ($batch) use ($add, $can, $asOf) {
             if (!$batch) return;
             $ids = array_column($batch, 'candidateJobOrderID');
             $ids = array_filter(array_map('intval', $ids), fn($id) => $id > 0);
@@ -254,11 +428,11 @@ class Statistics
                 $jobID = $task['dataItemType'] == DATA_ITEM_JOBORDER ? $task['dataItemID'] : ($pipelines[(int) $task['candidateJobOrderID']] ?? null);
                 $add('tasks', array('id'=>$task['taskID'],'title'=>$task['title'],'actor'=>$task['assignedTo'],
                     'desk'=>$desks[(int) $jobID] ?? null, 'sourceDate'=>$task['dueDate'],
-                    'overdue'=>DateUtility::getCalendarDaysBetween($task['dueDate'], DateUtility::getAdjustedDate('Y-m-d')) > 0,
+                    'overdue'=>DateUtility::getCalendarDaysBetween($task['dueDate'], $asOf) > 0,
                     'url'=>CATSUtility::getIndexName() . '?m=tasks&a=show&taskID=' . (int) $task['taskID'], 'status'=>$task['status']));
             }
         };
-        foreach ((new Tasks())->getOperationsRows() as $task)
+        foreach ((new Tasks())->getOperationsRows($reportJobs, false) as $task)
         {
             $batch[] = $task;
             if (count($batch) === 200) { $consume($batch); $batch = array(); }
@@ -268,7 +442,7 @@ class Statistics
         $warnings = array();
         if ($available['warnings'])
         {
-            if ($oversight)
+            if ($oversight && !$summary)
             {
                 $result = (new WarningReviews())->getOversight('', '', 0, null, $filters['start'], $filters['end']);
                 $warnings = $result['rows'];
@@ -290,6 +464,7 @@ class Statistics
         foreach ($warnings as $item)
         {
             $w = $item['warning'];
+            if ($w['jobOrderID'] && !$reportJobs->passesReportShowHook($w['jobOrderID'])) continue;
             $key = isset($item['identity']) ? implode(':', array_values($item['identity'])) : $w['identity'];
             $subject = $w['entityType'] . ':' . $w['entityID'];
             $actor = max(0, (int) $w['responsibleUserID']);
@@ -319,6 +494,8 @@ class Statistics
             unset($row['conditions'], $row['actors']);
             $add('warnings', $row);
         }
+        if ($summary)
+            return array('available'=>$available, 'totals'=>$totals, 'choices'=>$choices, 'asOf'=>$asOf);
         // Distinct subjects per native responsibility may overlap across recruiters.
         foreach ($warningGroups as $dimension=>$byID)
             foreach ($byID as $id=>$sourceSubjects)
@@ -351,26 +528,41 @@ class Statistics
             foreach ($groups[$dimension] as $key=>&$row) $row['name'] = $names[$key] ?? ('Former #' . $key);
             unset($row);
             uasort($groups[$dimension], fn($a,$b) => array(-$a['overdue'],-$a['warnings'],-$a['jobs'],$a['name']) <=> array(-$b['overdue'],-$b['warnings'],-$b['jobs'],$b['name']));
-            asort($choices[$dimension]);
             if ($filters[$dimension] !== 'all' && !array_key_exists((int) $filters[$dimension], $choices[$dimension]))
-                throw new InvalidArgumentException('Reporting scope unavailable.');
+            {
+                $id = (int) $filters[$dimension];
+                if (isset($filters['dashboard']) && $dimension === 'recruiter' && $id === (int) $_SESSION['CATS']->getUserID())
+                    $choices[$dimension][$id] = $userNames[$id];
+                elseif (isset($filters['dashboard']) && $dimension === 'desk')
+                {
+                    $myDesk = (int) (array_column($users,'desk_id','user_id')[(int) $_SESSION['CATS']->getUserID()] ?? 0);
+                    $choices[$dimension][$id] = $id === $myDesk ?
+                        ($deskNames[$id] ?? ('Former Desk #' . $id)) : $this->dashboardDeskName($filters, $id);
+                }
+                else
+                    throw new InvalidArgumentException('Reporting scope unavailable.');
+            }
+            asort($choices[$dimension]);
         }
         ksort($trend);
+        $pager = new Pager($detailCount,25,(int) $filters['page']);
+        // Exact native details remain readable even if an earlier page disappears.
+        $filters['page'] = (string) $pager->getCurrentPage();
         return array('filters'=>$filters, 'available'=>$available, 'totals'=>$totals, 'groups'=>$groups,
-            'choices'=>$choices, 'details'=>$details, 'pager'=>new Pager($detailCount,25,(int) $filters['page']),
+            'choices'=>$choices, 'details'=>$details ?: $lastPage, 'pager'=>$pager,
             'trend'=>$trend, 'comparison'=>$comparison, 'oversight'=>$oversight, 'dispositions'=>array_map('count',$dispositions),
             'reviewActions'=>$oversight ? $reviewActions : null, 'repeatedReviews'=>$oversight ? $repeatedReviews : null, 'jobsAtRisk'=>count($warningJobs),
             'outcomes'=>$filters['view']==='overview' ? $this->getRecruitmentOutcomes($filters) : null);
     }
 
-    private function getClientOperations($filters)
+    private function getClientOperations($filters, $summary = false, ?JobOrders $reportJobs = null, ?int $now = null)
     {
         $coverage = $filters['view'] === 'coverage';
         $groups = self::CLIENT_REPORT_METRICS[$filters['view']];
         $metrics = array_merge(...array_values($groups));
         $can = fn($action) => $_SESSION['CATS']->getAccessLevel($action) >= ACCESS_LEVEL_READ;
         $viewer = (int) $_SESSION['CATS']->getUserID();
-        $now = time();
+        $now = $now ?? time();
         $offset = (int) ($this->_timeZoneOffset * 3600);
         $asOf = date('Y-m-d', $now + $offset);
         $users = array_column($this->_db->getAllAssoc("SELECT user_id, desk_id,
@@ -417,7 +609,7 @@ class Statistics
 
         $details = $lastPage = $desks = array();
         $linked = 0;
-        $metric = $filters['clientMetric'];
+        $metric = $summary ? null : $filters['clientMetric'];
         $pageStart = ((int) $filters['page'] - 1) * 25;
         $add = function ($key, $actor, $desk, $row) use (&$totals, &$desks, &$details, &$lastPage, $scope,
             $selectedDesk, $viewer, $metric, $pageStart, $deskName) {
@@ -435,7 +627,7 @@ class Statistics
             return true;
         };
 
-        $jobs = new JobOrders();
+        $jobs = $reportJobs ?? new JobOrders();
         $indexURL = CATSUtility::getIndexName();
         $companyURL = fn($id) => $indexURL . '?m=companies&a=show&companyID=' . (int) $id;
         $jobURL = fn($id) => $indexURL . '?m=joborders&a=show&jobOrderID=' . (int) $id;
@@ -458,7 +650,7 @@ class Statistics
                     if ($company[$key]) $add($key, $company['owner'], $desk, $row);
             }
         }
-        if ($canActivity) foreach ((new ActivityEntries())->getOperationsRows($filters['start'], $filters['end'], $jobs) as $activity)
+        if ($canActivity && (!$summary || !$coverage)) foreach ((new ActivityEntries())->getOperationsRows($filters['start'], $filters['end'], $jobs) as $activity)
         {
             $account = $accounts[$activity['companyID']] ?? null;
             if ($coverage && !$account) continue;
@@ -548,7 +740,7 @@ class Statistics
             if ($canJobs)
             {
                 $followUps = array();
-                if ($canTasks) foreach ((new Tasks())->getOperationsRows($jobs) as $task)
+                if ($canTasks && !$summary) foreach ((new Tasks())->getOperationsRows($jobs) as $task)
                     if (DateUtility::isValidDatabaseDateTime(($task['dueDate'] ?? '') . ' 00:00:00'))
                         $followUps[$task['dataItemID']] = true;
                 foreach ($jobs->getOperationsRows(true) as $job)
@@ -577,14 +769,21 @@ class Statistics
             }
         }
 
-        if ($scope === 'desk' && $filters['clientDesk'] !== 'auto' && !isset($desks[$selectedDesk]))
-            throw new InvalidArgumentException('Client report Desk unavailable.');
+        if (!$summary && $scope === 'desk' && $filters['clientDesk'] !== 'auto' && !isset($desks[$selectedDesk]))
+        {
+            if (!isset($filters['dashboard'])) throw new InvalidArgumentException('Client report Desk unavailable.');
+            $desks[$selectedDesk] = $selectedDesk === $myDesk ?
+                $deskName($myDesk) : $this->dashboardDeskName($filters, $selectedDesk);
+        }
         asort($desks);
+        $rate = ($totals['cohort'] ?? 0) > 0 ? 100 * $linked / $totals['cohort'] : null;
+        if ($summary)
+            return array('totals'=>$totals, 'deskChoices'=>$desks, 'asOf'=>$asOf, 'linked'=>$linked, 'rate'=>$rate);
         $pager = new Pager($totals[$metric] ?? 0, 25, (int) $filters['page']);
         $filters['page'] = (string) $pager->getCurrentPage();
         return array('filters'=>$filters, 'client'=>array('groups'=>$groups, 'metrics'=>$metrics, 'totals'=>$totals,
             'deskChoices'=>$desks, 'myDesk'=>$deskName($myDesk), 'selectedDesk'=>$deskName($selectedDesk), 'asOf'=>$asOf,
-            'linked'=>$linked, 'rate'=>($totals['cohort'] ?? 0) > 0 ? 100 * $linked / $totals['cohort'] : null,
+            'linked'=>$linked, 'rate'=>$rate,
             'details'=>$details ?: $lastPage, 'pager'=>$pager, 'canContacts'=>$canContacts));
     }
 
