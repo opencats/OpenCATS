@@ -1,0 +1,10 @@
+# Optional RAM-backed database for local development testing.
+# Usage alongside docker-compose-test.yml.
+services:
+  integrationtestdb:
+    tmpfs:
+      - /var/lib/mysql:size=2G
+
+  opencatsdb:
+    tmpfs:
+      - /var/lib/mysql:size=2G

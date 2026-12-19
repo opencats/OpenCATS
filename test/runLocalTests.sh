@@ -19,6 +19,15 @@ CONFIG_FILE="${ROOT_DIR}/config.php"
 TEST_CONFIG_FILE="${ROOT_DIR}/test/config.php"
 INSTALL_BLOCK="${ROOT_DIR}/INSTALL_BLOCK"
 COMPOSE_FILE="${DOCKER_DIR}/docker-compose-test.yml"
+COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
+
+if [[ "${OPENCATS_TEST_TMPFS:-0}" == "1" ]]
+then
+    COMPOSE_ARGS+=(
+        -f "${DOCKER_DIR}/docker-compose-local-test.yml"
+    )
+    echo "RAM-backed integration database enabled."
+fi
 
 REPORT_DIR="${ROOT_DIR}/reports/local"
 LOCAL_LOG="${REPORT_DIR}/local-test.log"
@@ -145,7 +154,7 @@ cd "${DOCKER_DIR}"
 echo
 echo "Removing previous Docker test environment..."
 
-docker compose -f "${COMPOSE_FILE}" \
+docker compose "${COMPOSE_ARGS[@]}" \
     down --volumes --remove-orphans
 
 #
@@ -154,19 +163,25 @@ docker compose -f "${COMPOSE_FILE}" \
 echo
 echo "Starting Docker test environment..."
 
-docker compose -f "${COMPOSE_FILE}" \
+docker compose "${COMPOSE_ARGS[@]}" \
     up -d
 
+echo "Waiting for database services..."
+
+docker compose "${COMPOSE_ARGS[@]}" \
+    up -d --wait --wait-timeout 120 \
+    opencatsdb integrationtestdb
+
 echo
-docker compose -f "${COMPOSE_FILE}" ps
+docker compose "${COMPOSE_ARGS[@]}" ps
 
 echo
 echo "PHP test container:"
-docker compose -f "${COMPOSE_FILE}" exec -T php php -v
+docker compose "${COMPOSE_ARGS[@]}" exec -T php php -v
 
 echo
 echo "PHP runtime details:"
-docker compose -f "${COMPOSE_FILE}" exec -T php php -r '
+docker compose "${COMPOSE_ARGS[@]}" exec -T php php -r '
 echo "PHP_VERSION=" . PHP_VERSION . PHP_EOL;
 echo "PHP_VERSION_ID=" . PHP_VERSION_ID . PHP_EOL;
 echo "SAPI=" . PHP_SAPI . PHP_EOL;
@@ -184,7 +199,7 @@ echo
 
 set +e
 
-docker compose -f "${COMPOSE_FILE}" exec -T \
+docker compose "${COMPOSE_ARGS[@]}" exec -T \
     --workdir /var/www/public \
     php \
     sh ./test/runAllTests.sh \
