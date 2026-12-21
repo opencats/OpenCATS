@@ -218,6 +218,7 @@ class CATSSession
      */
     public function logout()
     {
+        unset($this->_storedValues['submissionFollowUpForms']);
         $this->_isLoggedIn = false;
     }
 
@@ -860,6 +861,7 @@ class CATSSession
                 }
 
                 $this->_userLoginID = $userLoginID;
+                unset($this->_storedValues['submissionFollowUpForms']);
                 $this->_isLoggedIn = true;
 
                 // Start output buffering to prevent "Headers Already Sent" errors

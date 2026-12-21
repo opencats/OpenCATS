@@ -276,9 +276,25 @@ class Pipelines
         return (int) $rs['candidateJobOrderID'];
     }
 
-    // FIXME: Document me.
+    /** Current pair and latest transition (all statuses). Used by the native status form. */
+    public function statusObservation($candidateID, $jobOrderID, $lock = false)
+    {
+        $pair = ' WHERE candidate_id = ' . $this->_db->makeQueryInteger($candidateID) .
+            ' AND joborder_id = ' . $this->_db->makeQueryInteger($jobOrderID);
+        $locking = $lock ? ' FOR UPDATE' : '';
+        if (!$this->_db->query('SELECT candidate_joborder_id AS candidateJobOrderID, status AS oldStatusID
+            FROM candidate_joborder' . $pair . ' ORDER BY candidate_joborder_id' . $locking, true))
+            throw new RuntimeException('Unable to check the candidate status.');
+        $rows = $this->_db->getAllAssoc();
+        if (!$this->_db->query('SELECT candidate_joborder_status_history_id AS historyID, date AS eventDate, status_to AS statusTo
+            FROM candidate_joborder_status_history' . $pair .
+            ' ORDER BY candidate_joborder_status_history_id DESC LIMIT 1' . $locking, true))
+            throw new RuntimeException('Unable to check the candidate status.');
+        return array('rows' => $rows, 'latest' => $this->_db->getAssoc());
+    }
+
     public function setStatus($candidateID, $jobOrderID, $statusID,
-                              $emailAddress, $emailText)
+                              $emailAddress, $emailText, $expected = null)
     {
         if (!$this->_db->beginTransaction()) throw new RuntimeException('Pipeline status requires its own transaction.');
         try
@@ -297,12 +313,26 @@ class Pipelines
                 $this->_db->makeQueryInteger($jobOrderID),
                 $this->_db->makeQueryInteger($candidateID)
             );
-            $rs = $this->_db->getAssoc($sql);
+            $unique = false;
+            if ($expected === null)
+                $rs = $this->_db->getAssoc($sql);
+            else
+            {
+                $observed = $this->statusObservation($candidateID, $jobOrderID, true);
+                if ($observed !== $expected)
+                {
+                    if (!$this->_db->commitTransaction()) throw new RuntimeException('Unable to commit pipeline status.');
+                    return array('changed' => false, 'stale' => true);
+                }
+                $unique = count($observed['rows']) === 1;
+                // Retain the native row selection for legacy ambiguous pairs.
+                $rs = count($observed['rows']) > 1 ? $this->_db->getAssoc($sql) : ($observed['rows'][0] ?? array());
+            }
 
             if (empty($rs))
             {
                 if (!$this->_db->commitTransaction()) throw new RuntimeException('Unable to commit pipeline status.');
-                return;
+                return array('changed' => false, 'missing' => true);
             }
 
             $candidateJobOrderID = $rs['candidateJobOrderID'];
@@ -314,7 +344,7 @@ class Pipelines
                  * no actual change.
                  */
                 if (!$this->_db->commitTransaction()) throw new RuntimeException('Unable to commit pipeline status.');
-                return;
+                return array('changed' => false);
             }
 
             /* Change status. */
@@ -351,6 +381,23 @@ class Pipelines
                 $historyDescription
             )) throw new RuntimeException('Unable to record pipeline audit history.');
 
+            $event = array();
+            if ($unique && (int) $statusID === PIPELINE_STATUS_SUBMITTED)
+            {
+                try
+                {
+                    if ($this->_db->query('SELECT date AS eventDate FROM candidate_joborder_status_history
+                        WHERE candidate_joborder_status_history_id = ' . (int) $historyID, true))
+                    {
+                        $recorded = $this->_db->getAssoc();
+                        if (!empty($recorded['eventDate']))
+                            $event = array('candidateID' => (int) $candidateID, 'jobOrderID' => (int) $jobOrderID,
+                                'candidateJobOrderID' => (int) $candidateJobOrderID, 'historyID' => (int) $historyID,
+                                'eventDate' => $recorded['eventDate']);
+                    }
+                }
+                catch (Throwable $error) { /* Missing optional follow-up evidence never authorises an offer. */ }
+            }
             if (!$this->_db->commitTransaction()) throw new RuntimeException('Unable to commit pipeline status.');
         }
         catch (Throwable $e)
@@ -359,18 +406,28 @@ class Pipelines
             throw $e;
         }
 
+        $notification = 'not_requested';
         if (!empty($emailAddress))
         {
-            /* Send e-mail notification. */
-            //FIXME: Make subject configurable.
-            $mailer = new Mailer();
-            $mailerStatus = $mailer->sendToOne(
-                array($emailAddress, ''),
-                CANDIDATE_STATUSCHANGE_SUBJECT,
-                $emailText,
-                true
-            );
+            try
+            {
+                include_once(LEGACY_ROOT . '/lib/Mailer.php');
+                if (MAIL_MAILER == MAILER_MODE_DISABLED) $notification = 'skipped';
+                else
+                {
+                    $mailer = new Mailer();
+                    $notification = $mailer->sendToOne(array($emailAddress, ''), CANDIDATE_STATUSCHANGE_SUBJECT,
+                        $emailText, true) ? 'sent' : 'unknown';
+                }
+            }
+            catch (Throwable $error)
+            {
+                // The recorded status is committed independently of notification.
+                $notification = 'unknown';
+            }
         }
+        return array('changed' => true, 'previousStatus' => (int) $oldStatusID,
+            'notification' => $notification, 'event' => $event);
     }
 
     // FIXME: Document me.

@@ -652,6 +652,121 @@ class Tasks
         if (!$this->hasAccess('tasks.' . $action, ACCESS_LEVEL_EDIT)) throw new RuntimeException('Task transition denied.');
     }
 
+    /** The exact committed submission is still current and both records are readable. */
+    public function submissionContext($event, $lock = false)
+    {
+        $candidate = self::normalizeID($event['candidateID'] ?? null, false);
+        $job = self::normalizeID($event['jobOrderID'] ?? null, false);
+        $association = self::normalizeID($event['candidateJobOrderID'] ?? null, false);
+        $history = self::normalizeID($event['historyID'] ?? null, false);
+        if (!$this->hasAccess('tasks.list', ACCESS_LEVEL_READ) ||
+            !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ) ||
+            !$this->hasAccess('pipelines.changeStatus', ACCESS_LEVEL_EDIT))
+            throw new RuntimeException('Follow-up is unavailable. Review the Tasks on this record.');
+        $pipeline = new Pipelines();
+        $observed = $pipeline->statusObservation($candidate, $job, $lock);
+        if (count($observed['rows']) !== 1 ||
+            (int) $observed['rows'][0]['candidateJobOrderID'] !== $association ||
+            (int) $observed['rows'][0]['oldStatusID'] !== PIPELINE_STATUS_SUBMITTED ||
+            (int) ($observed['latest']['historyID'] ?? 0) !== $history ||
+            (int) ($observed['latest']['statusTo'] ?? 0) !== PIPELINE_STATUS_SUBMITTED ||
+            ($observed['latest']['eventDate'] ?? null) !== ($event['eventDate'] ?? null) ||
+            !DateUtility::isValidDatabaseDateTime($event['eventDate'] ?? null))
+            throw new RuntimeException('The candidate status has changed. Review the Tasks on this record.');
+        if ($lock)
+        {
+            foreach (array('candidate' => $candidate, 'joborder' => $job) as $table => $id)
+            {
+                if (!$this->_db->query('SELECT ' . $table . '_id FROM ' . $table .
+                    ' WHERE ' . $table . '_id = ' . $id . ' FOR UPDATE', true) || !$this->_db->getAssoc())
+                    throw new RuntimeException('Follow-up is unavailable. Review the Tasks on this record.');
+            }
+        }
+        if (!$pipeline->canAccess($association))
+            throw new RuntimeException('Follow-up is unavailable. Review the Tasks on this record.');
+        $jobRecord = (new JobOrders())->get($job, $lock);
+        if (!$jobRecord || !JobOrderStatuses::isActionable($jobRecord['status']) || !empty($jobRecord['isSpeculative']) ||
+            ($jobRecord['isAdminHidden'] && !$this->hasAccess('joborders.hidden', ACCESS_LEVEL_SA)))
+            throw new RuntimeException('Follow-up is unavailable. Review the Tasks on this record.');
+        $type = self::normalizeID($event['parentType'] ?? null, false);
+        if (!in_array($type, array(DATA_ITEM_CANDIDATE, DATA_ITEM_JOBORDER), true))
+            throw new InvalidArgumentException('Invalid follow-up record.');
+        $candidateContext = $this->getParentContext(DATA_ITEM_CANDIDATE, $candidate, $type === DATA_ITEM_CANDIDATE);
+        $jobContext = $this->getParentContext(DATA_ITEM_JOBORDER, $job, $type === DATA_ITEM_JOBORDER);
+        return array('candidate' => $candidateContext, 'job' => $jobContext, 'type' => $type,
+            'id' => $type === DATA_ITEM_CANDIDATE ? $candidate : $job);
+    }
+
+    /** Match only exact readable outstanding commitments on either relevant primary parent. */
+    public function submissionMatches($event, $lock = false)
+    {
+        $context = $this->submissionContext($event, $lock);
+        $sql = $this->selectSQL() . ' WHERE candidate_joborder_id = ' . (int) $event['candidateJobOrderID'] .
+            " AND purpose = 'submission_feedback' AND status IN ('open','in_progress')" .
+            ' AND ((data_item_type = ' . DATA_ITEM_CANDIDATE . ' AND data_item_id = ' . $context['candidate']['id'] .
+            ') OR (data_item_type = ' . DATA_ITEM_JOBORDER . ' AND data_item_id = ' . $context['job']['id'] . '))' .
+            ' ORDER BY due_date IS NULL, due_date, task_id' . ($lock ? ' FOR UPDATE' : '');
+        if (!$this->_db->query($sql, true))
+            throw new RuntimeException('Unable to check existing follow-ups.');
+        return array_values(array_filter($this->_db->getAllAssoc(), fn($row) => $this->canRead($row)));
+    }
+
+    /** A separate checked native Task write, serialised on the committed source. */
+    public function addSubmissionFollowUp($event, $values)
+    {
+        if (array_diff_key($values, array_flip(array('title', 'description', 'dueDate', 'priority', 'assignedTo'))))
+            throw new InvalidArgumentException('Invalid Task details.');
+        if (!$this->_db->beginTransaction()) throw new RuntimeException('Unable to save Task.');
+        $committing = false;
+        $retryAllowed = false;
+        try
+        {
+            $matches = $this->submissionMatches($event, true);
+            if ($matches)
+                $result = array('saved' => false, 'taskIDs' => array_column($matches, 'taskID'));
+            else
+            {
+                $type = (int) $event['parentType'];
+                $retryAllowed = true;
+                $record = $this->validate(array_replace($values, array('status' => 'open', 'purpose' => 'submission_feedback',
+                    'dataItemType' => $type, 'dataItemID' => $type === DATA_ITEM_CANDIDATE ? $event['candidateID'] : $event['jobOrderID'],
+                    'candidateJobOrderID' => $event['candidateJobOrderID'])));
+                $retryAllowed = false;
+                if (!$this->hasAccess('tasks.add', ACCESS_LEVEL_EDIT) || !$this->hasAccess('tasks.show', ACCESS_LEVEL_READ))
+                    throw new RuntimeException('Task creation denied.');
+                $this->authorizeAssociations($record, true);
+                $retryAllowed = true;
+                $id = $this->insertTask($record);
+                $result = array('saved' => true, 'taskIDs' => array($id));
+            }
+            $committing = true;
+            if (!$this->_db->commitTransaction()) throw new RuntimeException('Unable to confirm Task save.');
+            return $result;
+        }
+        catch (Throwable $error)
+        {
+            $rolledBack = $this->_db->rollbackTransaction();
+            if (!$committing && $rolledBack)
+            {
+                if (!$retryAllowed) return array('review' => true);
+                return array('retry' => true, 'message' => $error instanceof InvalidArgumentException ?
+                    $error->getMessage() : 'Follow-up Task could not be saved.');
+            }
+            throw $error;
+        }
+    }
+
+    /** Shared validated Task insert and required History, in the caller's transaction. */
+    private function insertTask($record)
+    {
+        if (!$this->_db->query('INSERT INTO task SET ' . $this->valuesSQL($record) . $this->completionSQL($record['status']) .
+            ', created_by = ' . (int) $_SESSION['CATS']->getUserID() . ', date_created = NOW(), date_modified = NOW()'))
+            throw new RuntimeException('Unable to create Task.');
+        $id = $this->_db->getLastInsertID();
+        if (!(new History())->storeHistoryNew(DATA_ITEM_TASK, $id)) throw new RuntimeException('Unable to record Task history.');
+        return $id;
+    }
+
     /** Plain text input; creator and completion metadata always come from the session. */
     public function add($values)
     {
@@ -662,9 +777,7 @@ class Tasks
         if (!$this->_db->beginTransaction()) throw new RuntimeException('Task writes require their own transaction.');
         try
         {
-            if (!$this->_db->query('INSERT INTO task SET ' . $this->valuesSQL($record) . $this->completionSQL($record['status']) . ', created_by = ' . (int) $_SESSION['CATS']->getUserID() . ', date_created = NOW(), date_modified = NOW()')) throw new RuntimeException('Unable to create Task.');
-            $id = $this->_db->getLastInsertID();
-            if (!(new History())->storeHistoryNew(DATA_ITEM_TASK, $id)) throw new RuntimeException('Unable to record Task history.');
+            $id = $this->insertTask($record);
             $this->_db->commitTransaction();
             return $id;
         }

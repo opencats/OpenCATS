@@ -318,6 +318,45 @@ class TaskUITest extends DatabaseTestCase
         }
     }
 
+    public function testAssistedTaskUsesNeutralNativeFormWithAuthorisedContextAndDate(): void
+    {
+        require_once LEGACY_ROOT . '/lib/SubmissionFollowUp.php';
+        require_once LEGACY_ROOT . '/lib/TemplateUtility.php';
+        require_once LEGACY_ROOT . '/lib/ModuleUtility.php';
+        require_once LEGACY_ROOT . '/lib/MRU.php';
+        $this->dateFormat = DATE_FORMAT_DDMMYY;
+        $this->timezoneOffset = 2;
+        // Friday in stored wall time, Saturday in the recruiter's timezone.
+        self::assertSame('2026-12-21', \SubmissionFollowUp::suggestedDueDate('2026-12-18 23:30:00'));
+        self::assertSame('2027-01-01', \SubmissionFollowUp::suggestedDueDate('2026-12-31 10:30:00'));
+        $mru = $this->createStub(\MRU::class);
+        $mru->method('getFormatted')->willReturn('');
+        $this->session->method('getMRU')->willReturn($mru);
+        $_SESSION['modules'] = array('tasks' => array('TasksUI', 'Tasks', array(), array(), array()));
+        $_SERVER['PHP_SELF'] = '/index.php';
+        $_SERVER['REQUEST_URI'] = '/index.php?m=tasks';
+        $result = $this->request('add');
+        $data = $result['data'];
+        $data['task'] = array_replace($data['task'], array('title' => 'Ask the client for feedback', 'description' => '',
+            'dueDate' => \TaskPresentation::date('2026-12-21'), 'purpose' => 'submission_feedback'));
+        $data['submissionReference'] = str_repeat('a', 64);
+        $data['submissionContext'] = array('candidate' => array('name' => '<Fictional candidate>'),
+            'job' => array('name' => '<Fictional vacancy>', 'companyName' => 'Fictional company'));
+        $template = new \Template();
+        foreach ($data as $key => $value) $template->assign($key, $value);
+        ob_start();
+        try { $template->display($result['template']); $html = ob_get_contents(); }
+        finally { ob_end_clean(); }
+        self::assertStringContainsString('&lt;Fictional candidate&gt;', $html);
+        self::assertStringNotContainsString('<Fictional vacancy>', $html);
+        self::assertStringContainsString('value="Ask the client for feedback"', $html);
+        self::assertStringContainsString('value="21-12-26"', $html);
+        self::assertStringContainsString('name="dismiss"', $html);
+        foreach (array('name="purpose"', 'name="status"', 'name="candidateJobOrderID"', 'name="dataItemID"') as $field)
+            self::assertStringNotContainsString($field, $html);
+        self::assertSame('0', (string) $this->db->getAssoc('SELECT COUNT(*) AS n FROM task')['n']);
+    }
+
     public function testStandalonePipelineActivityHandoffRendering(): void
     {
         require_once LEGACY_ROOT . '/lib/TemplateUtility.php';

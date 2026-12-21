@@ -503,7 +503,10 @@ use OpenCATS\UI\CandidateDuplicateQuickActionMenu;
             <br>
             <br>
 
-            <h2 class="h6 card-header bg-secondary-subtle py-1 px-2 fw-semibold mb-2">Job Orders for Candidates</h2>
+            <?php if (isset($_GET['submissionResult'])): ?>
+                <?php $submissionParentType = DATA_ITEM_CANDIDATE; $submissionParentID = $this->candidateID; include LEGACY_ROOT . '/modules/tasks/SubmissionResult.tpl'; ?>
+            <?php endif; ?>
+            <h2 id="candidate-pipeline" class="h6 card-header bg-secondary-subtle py-1 px-2 fw-semibold mb-2">Job Orders for Candidates</h2>
             <div class="table-responsive"><table class="table table-sm table-striped table-hover align-middle mb-0 sortablepair">
                 <thead><tr>
                     <th scope="col"></th>

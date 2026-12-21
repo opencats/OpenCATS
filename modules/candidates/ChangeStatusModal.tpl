@@ -158,6 +158,15 @@
 
 <form name="changeStatusForm" id="changeStatusForm" action="<?php echo(CATSUtility::getIndexName()); ?>?m=<?php if ($this->isJobOrdersMode): ?>joborders<?php else: ?>candidates<?php endif; ?>&amp;a=changeStatus" method="post" onsubmit="return CS_checkForm();" autocomplete="off">
     <input type="hidden" name="postback" id="postback" value="postback">
+    <?php
+    include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+    $submissionForm = SubmissionFollowUp::sourceForm($this->candidateID,
+        $this->isJobOrdersMode ? array($this->pipelineData) : $this->pipelineRS, $this->isJobOrdersMode);
+    ?>
+    <?php if ($submissionForm !== ''): ?>
+    <input type="hidden" name="submissionForm" value="<?php echo Template::escapeAttr($submissionForm); ?>">
+    <input type="hidden" name="csrfToken" value="<?php echo Template::escapeAttr($_SESSION['CATS']->getCSRFToken()); ?>">
+    <?php endif; ?>
     <input type="hidden" id="candidateID" name="candidateID" value="<?php echo($this->candidateID); ?>">
     <input type="hidden" id="addActivityProvided" name="addActivityProvided" value="1">
 <?php if ($this->isJobOrdersMode): ?>
@@ -235,8 +244,13 @@
 <?php endif; ?>
 </script>
 
+<?php elseif (!empty($this->reviewOnly)): ?>
+    <p><?php echo Template::escapeHtml($this->sourceNotice); ?></p>
+    <button class="btn btn-sm btn-outline-secondary" type="button" onclick="parentHidePopWinRefresh();">Back to record</button>
 <?php else: ?>
-    <?php if ($this->statusChanged): ?>
+    <?php if (!empty($this->submissionRecorded)): ?>
+        <p class="fw-semibold">Submission recorded.</p>
+    <?php elseif ($this->statusChanged): ?>
         <?php if ($this->isJobOrdersMode): ?>
             <p>The pipeline status has been changed from <span class="bold"><?php $this->_($this->oldStatusDescription); ?></span> to <span class="bold"><?php $this->_($this->newStatusDescription); ?></span>.</p>
         <?php else: ?>
@@ -252,12 +266,45 @@
 
     <?php if ($this->activityAdded): ?>
         <p>An activity entry of type <span class="bold"><?php $this->_($this->activityType); ?></span> has been added.</p>
+    <?php elseif (!empty($this->activityUncertain)): ?>
+        <p>We couldn't confirm the Activity was saved. Review Activity on the record.</p>
     <?php else: ?>
         <p>No activity entries have been added.</p>
     <?php endif; ?>
 
     <?php echo($this->notificationHTML); ?>
+    <?php if (!empty($this->sourceNotice)): ?><p><?php echo Template::escapeHtml($this->sourceNotice); ?></p><?php endif; ?>
 
+    <?php if (!empty($this->submissionOffer)): ?>
+        <?php
+        $offer = $this->submissionOffer;
+        $followUpURL = CATSUtility::getIndexName() . '?m=tasks&a=submissionFollowUp&reference=' . rawurlencode($offer['reference']);
+        ?>
+        <section class="card card-body p-2 mb-2">
+        <?php if ($offer['matches']): ?>
+            <p class="fw-semibold mb-2">Feedback follow-up arranged</p>
+            <?php include_once(LEGACY_ROOT . '/modules/tasks/TasksUI.php'); $users = TasksUI::getUserChoices(); ?>
+            <?php foreach ($offer['matches'] as $task): ?>
+                <div class="border-bottom py-1 mb-1">
+                    <div><?php echo Template::escapeHtml($task['title']); ?></div>
+                    <div class="small"><?php echo Template::escapeHtml(($users[$task['assignedTo'] ?? ''] ?? ('User #' . $task['assignedTo'] . ' (inactive)')) . ' · ' .
+                        ($task['dueDate'] ? TaskPresentation::date($task['dueDate']) : 'Undated') . ' · ' .
+                        Tasks::getStatuses()[$task['status']]); ?></div>
+                    <?php $url = CATSUtility::getIndexName() . '?m=tasks&a=show&taskID=' . (int) $task['taskID'] .
+                        '&submissionReturn=' . rawurlencode($offer['reference']); ?>
+                    <a href="<?php echo Template::escapeAttr($url); ?>" target="_parent">View Task</a>
+                </div>
+            <?php endforeach; ?>
+        <?php else: ?>
+            <p class="mb-2">Would you like to arrange a follow-up with the client for feedback?</p>
+            <a class="btn btn-sm btn-primary align-self-start" href="<?php echo Template::escapeAttr($followUpURL); ?>" target="_parent">Arrange follow-up</a>
+        <?php endif; ?>
+        </section>
+        <form method="post" action="<?php echo Template::escapeAttr($followUpURL); ?>" target="_parent">
+            <input type="hidden" name="csrfToken" value="<?php echo Template::escapeAttr($_SESSION['CATS']->getCSRFToken()); ?>">
+            <button class="btn btn-sm btn-outline-secondary" type="submit" name="dismiss" value="1">Not now</button>
+        </form>
+    <?php else: ?>
     <form>
 <?php if ($this->isJobOrdersMode): ?>
         <button type="button" name="close" class="btn btn-sm btn-outline-secondary" value="Close" onclick="parentGoToURL(<?php echo Template::escapeJsAttr(CATSUtility::getIndexName() . '?m=joborders&a=show&jobOrderID=' . $this->regardingID); ?>);">Close</button>
@@ -265,6 +312,7 @@
         <button type="button" name="close" class="btn btn-sm btn-outline-secondary" value="Close" onclick="parentGoToURL(<?php echo Template::escapeJsAttr(CATSUtility::getIndexName() . '?m=candidates&a=show&candidateID=' . $this->candidateID); ?>);">Close</button>
 <?php endif; ?>
     </form>
+    <?php endif; ?>
 <?php endif; ?>
 
 </main>

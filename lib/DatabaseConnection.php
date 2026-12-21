@@ -735,9 +735,9 @@ class DatabaseConnection
     {
         if ($this->_inTransaction)
         {
-            $this->query('ROLLBACK', true);
+            $result = $this->query('ROLLBACK', true);
             $this->_inTransaction = false;
-            return true;
+            return (bool) $result;
         }
         else
         {

@@ -1896,12 +1896,15 @@ class JobOrdersUI extends UserInterface
 
         $regardingID = $_POST['regardingID'];
 
+        include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+        try { $claim = SubmissionFollowUp::claimSource($_POST, true); }
+        catch (Throwable $error) { SubmissionFollowUp::showSourceReview($error instanceof RuntimeException ? $error->getMessage() : 'Review the current candidate status before continuing.', true); return; }
         if (!eval(Hooks::get('JO_ON_ADD_ACTIVITY_CHANGE_STATUS'))) return;
 
         include_once(LEGACY_ROOT . '/modules/candidates/CandidatesUI.php');
         $candidatesUI = new CandidatesUI();
         $candidatesUI->publicChangeStatus(
-            true, $regardingID, $this->_moduleDirectory
+            true, $regardingID, $this->_moduleDirectory, $claim
         );
     }
 

@@ -64,6 +64,188 @@ class TaskTest extends DatabaseTestCase
             fn($row) => $row['code'] === $code));
     }
 
+    private function recordSubmission($type = DATA_ITEM_CANDIDATE)
+    {
+        $pipeline = new \Pipelines();
+        $candidate = $this->parents[DATA_ITEM_CANDIDATE];
+        $job = $this->warningJob();
+        $observation = $pipeline->statusObservation($candidate, $job);
+        $result = $pipeline->setStatus($candidate, $job, PIPELINE_STATUS_SUBMITTED, '', '', $observation);
+        self::assertTrue($result['changed']);
+        self::assertSame($this->pipeline, $result['event']['candidateJobOrderID']);
+        return $result['event'] + array('parentType' => $type);
+    }
+
+    public function testSubmissionFollowUpMatchesBothParentsAndSeparatesManualTasks(): void
+    {
+        $event = $this->recordSubmission();
+        self::assertSame(array(), $this->tasks->submissionMatches($event));
+        $other = $this->linked(DATA_ITEM_CANDIDATE, array('purpose' => 'candidate_update',
+            'candidateJobOrderID' => $this->pipeline));
+        $created = $this->tasks->addSubmissionFollowUp($event, array('title' => 'Ask the client for feedback',
+            'description' => '', 'assignedTo' => $this->assignee, 'dueDate' => '2026-10-20'));
+        self::assertTrue($created['saved']);
+        $id = $created['taskIDs'][0];
+        $task = $this->tasks->get($id);
+        self::assertSame('Ask the client for feedback', $task['title']);
+        self::assertSame('', $task['description']);
+        self::assertSame('submission_feedback', $task['purpose']);
+        self::assertEquals($this->assignee, $task['assignedTo']);
+        self::assertEquals($this->pipeline, $task['candidateJobOrderID']);
+        self::assertCount(1, $this->tasks->getHistory($id));
+        $event['parentType'] = DATA_ITEM_JOBORDER;
+        $this->actor = $this->assignee;
+        $duplicate = $this->tasks->addSubmissionFollowUp($event, array('title' => 'Different wording'));
+        self::assertFalse($duplicate['saved']);
+        self::assertEquals(array($id), $duplicate['taskIDs']);
+        $this->actor = 1;
+        $manual = $this->linked(DATA_ITEM_JOBORDER, array('purpose' => 'submission_feedback',
+            'candidateJobOrderID' => $this->pipeline, 'status' => 'in_progress'));
+        self::assertEqualsCanonicalizing(array($id, $manual), array_column($this->tasks->submissionMatches($event), 'taskID'));
+        self::assertNotContains($other, array_column($this->tasks->submissionMatches($event), 'taskID'));
+        $this->overrides['tasks.list'] = ACCESS_LEVEL_DISABLED;
+        $this->expectException(\RuntimeException::class);
+        $this->tasks->submissionMatches($event);
+    }
+
+    public function testAmbiguousPairStillRecordsStatusAndAllowsManualFollowUp(): void
+    {
+        $candidate = $this->parents[DATA_ITEM_CANDIDATE];
+        $job = $this->warningJob();
+        $this->db->query("INSERT INTO candidate_joborder (candidate_id,joborder_id,status) VALUES ($candidate,$job,100)");
+        $pipeline = new \Pipelines();
+        $before = $pipeline->statusObservation($candidate, $job);
+        self::assertCount(2, $before['rows']);
+        $result = $pipeline->setStatus($candidate, $job, PIPELINE_STATUS_SUBMITTED, '', '', $before);
+        self::assertTrue($result['changed']);
+        self::assertSame(array(), $result['event']);
+        $manual = $this->linked(DATA_ITEM_CANDIDATE, array('purpose' => 'submission_feedback',
+            'candidateJobOrderID' => $this->pipeline));
+        self::assertNotEmpty($this->tasks->get($manual));
+    }
+
+    public function testInterveningTransitionRejectsOldAssistedEventAndReplay(): void
+    {
+        $event = $this->recordSubmission();
+        $pipeline = new \Pipelines();
+        $before = $pipeline->statusObservation($event['candidateID'], $event['jobOrderID']);
+        $pipeline->setStatus($event['candidateID'], $event['jobOrderID'], 500, '', '', $before);
+        $replay = $pipeline->setStatus($event['candidateID'], $event['jobOrderID'], PIPELINE_STATUS_SUBMITTED, '', '', $before);
+        self::assertTrue($replay['stale']);
+        $latest = $pipeline->statusObservation($event['candidateID'], $event['jobOrderID']);
+        $new = $pipeline->setStatus($event['candidateID'], $event['jobOrderID'], PIPELINE_STATUS_SUBMITTED, '', '', $latest);
+        self::assertTrue($new['changed']);
+        self::assertNotEquals($event['historyID'], $new['event']['historyID']);
+        $result = $this->tasks->addSubmissionFollowUp($event, array('title' => 'Old event'));
+        self::assertTrue($result['review']);
+        self::assertCount(0, $this->db->getAllAssoc('SELECT task_id FROM task'));
+        $created = $this->tasks->addSubmissionFollowUp($new['event'] + array('parentType' => DATA_ITEM_JOBORDER),
+            array('title' => 'Ask the client for feedback'));
+        self::assertTrue($created['saved']);
+    }
+
+    public function testAssistedHistoryFailureRollsBackWithoutRepeatingSubmission(): void
+    {
+        $event = $this->recordSubmission();
+        $this->db->query("CREATE TRIGGER reject_submission_task_history BEFORE INSERT ON history
+            FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture history failure'");
+        try
+        {
+            $failed = $this->tasks->addSubmissionFollowUp($event, array('title' => 'Ask the client for feedback'));
+            self::assertTrue($failed['retry']);
+        }
+        finally { $this->db->query('DROP TRIGGER reject_submission_task_history'); }
+        self::assertCount(0, $this->db->getAllAssoc('SELECT task_id FROM task'));
+        self::assertCount(1, $this->db->getAllAssoc('SELECT candidate_joborder_status_history_id FROM candidate_joborder_status_history'));
+        $saved = $this->tasks->addSubmissionFollowUp($event, array('title' => 'Ask the client for feedback'));
+        self::assertTrue($saved['saved']);
+        self::assertCount(1, $this->db->getAllAssoc('SELECT task_id FROM task'));
+    }
+
+    public function testCompetingAssistedConfirmationsShareOutstandingCommitment(): void
+    {
+        $event = $this->recordSubmission();
+        $runner = tempnam(sys_get_temp_dir(), 'submission-race-');
+        file_put_contents($runner, <<<'RUNNER'
+<?php
+require 'vendor/autoload.php';
+define('LEGACY_ROOT', '.');
+define('DATABASE_NAME', 'cats_integrationtest');
+define('DATABASE_HOST', 'integrationtestdb');
+require 'config.php';
+require 'constants.php';
+require 'lib/DatabaseConnection.php';
+require 'lib/CATSUtility.php';
+require 'lib/Tasks.php';
+$_SESSION['CATS'] = new class {
+    public function getUserID() { return 1; }
+    public function isLoggedIn() { return true; }
+    public function getAccessLevel($key) { return ACCESS_LEVEL_SA; }
+    public function getRealAccessLevel() { return ACCESS_LEVEL_SA; }
+    public function getTimeZoneOffset() { return 0; }
+    public function getDateFormat() { return DATE_FORMAT_MMDDYY; }
+    public function isTimeFormat24() { return false; }
+};
+$event = json_decode(trim(fgets(STDIN)), true);
+echo "ready\n";
+fflush(STDOUT);
+fgets(STDIN);
+echo json_encode((new Tasks())->addSubmissionFollowUp($event, array('title' => 'Ask the client for feedback')));
+RUNNER
+        );
+        $workers = array();
+        try
+        {
+            self::assertTrue($this->db->beginTransaction());
+            $this->db->getAssoc('SELECT candidate_joborder_id FROM candidate_joborder WHERE candidate_joborder_id = ' . $this->pipeline . ' FOR UPDATE');
+            foreach (array(DATA_ITEM_CANDIDATE, DATA_ITEM_JOBORDER) as $type)
+            {
+                $pipes = array();
+                $worker = proc_open(array(PHP_BINARY, $runner), array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'),
+                    2 => array('pipe', 'w')), $pipes);
+                self::assertIsResource($worker);
+                $workers[] = array($worker, $pipes);
+                fwrite($pipes[0], json_encode(array_replace($event, array('parentType' => $type))) . "\n");
+                self::assertSame("ready\n", fgets($pipes[1]));
+            }
+            foreach ($workers as [$worker, $pipes]) { fwrite($pipes[0], "go\n"); fclose($pipes[0]); }
+            $deadline = microtime(true) + 5;
+            do
+            {
+                $waiting = array_filter($this->db->getAllAssoc('SHOW PROCESSLIST'),
+                    fn($row) => strpos($row['Info'] ?? '', 'SELECT candidate_joborder_id AS candidateJobOrderID, status AS oldStatusID') === 0);
+                if (count($waiting) === 2) break;
+                usleep(10000);
+            } while (microtime(true) < $deadline);
+            self::assertCount(2, $waiting);
+            self::assertTrue($this->db->commitTransaction());
+            $results = array();
+            foreach ($workers as [$worker, $pipes])
+            {
+                $results[] = json_decode(stream_get_contents($pipes[1]), true);
+                fclose($pipes[1]);
+                $errors = stream_get_contents($pipes[2]);
+                fclose($pipes[2]);
+                self::assertSame(0, proc_close($worker), $errors);
+            }
+            $workers = array();
+            self::assertEqualsCanonicalizing(array(true, false), array_column($results, 'saved'));
+            self::assertEquals($results[0]['taskIDs'], $results[1]['taskIDs']);
+            self::assertCount(1, $this->db->getAllAssoc('SELECT task_id FROM task'));
+            self::assertCount(1, $this->tasks->getHistory($results[0]['taskIDs'][0]));
+        }
+        finally
+        {
+            $this->db->rollbackTransaction();
+            foreach ($workers as [$worker, $pipes])
+            {
+                foreach ($pipes as $pipe) if (is_resource($pipe)) fclose($pipe);
+                if (is_resource($worker)) proc_close($worker);
+            }
+            unlink($runner);
+        }
+    }
+
     public function testOverdueWarningUsesCalendarDueDatesAndCurrentState(): void
     {
         $today = \DateUtility::getAdjustedDate('Y-m-d');

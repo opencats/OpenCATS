@@ -1,0 +1,103 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+/** Native files-session persistence without application or database access. */
+class SubmissionFollowUpSessionTest extends TestCase
+{
+    public function testClaimSurvivesInterruptionAndCompetingRequests(): void
+    {
+        $directory = sys_get_temp_dir() . '/cats-followup-session-' . bin2hex(random_bytes(8));
+        mkdir($directory, 0700);
+        $id = bin2hex(random_bytes(16));
+        $reference = bin2hex(random_bytes(32));
+        $code = <<<'CODE'
+define('LEGACY_ROOT', '.');
+require 'constants.php';
+require 'lib/Session.php';
+require 'lib/SubmissionFollowUp.php';
+session_save_path($argv[1]);
+session_id($argv[2]);
+session_start();
+$ref = $argv[3];
+if ($argv[4] === 'seed')
+{
+    $session = (new ReflectionClass(CATSSession::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty(CATSSession::class, '_userID'))->setValue($session, 1);
+    (new ReflectionProperty(CATSSession::class, '_isLoggedIn'))->setValue($session, true);
+    (new ReflectionProperty(CATSSession::class, '_accessLevel'))->setValue($session, ACCESS_LEVEL_SA);
+    (new ReflectionProperty(CATSSession::class, '_realAccessLevel'))->setValue($session, ACCESS_LEVEL_SA);
+    $_SESSION['CATS'] = $session;
+    $session->storeValueByName('csrfToken', 'fixture-token');
+    $base = array('state' => 'ready', 'expires' => time() + 60, 'user' => 1);
+    $session->storeValueByName('submissionFollowUpForms', array(
+        $ref => $base + array('kind' => 'task'),
+        str_repeat('a', 64) => $base + array('kind' => 'source', 'candidateID' => 7, 'jobMode' => false,
+            'observations' => array(1 => array('rows' => array(1)), 2 => array('rows' => array(2)))),
+        str_repeat('b', 64) => $base + array('kind' => 'source', 'candidateID' => 7, 'jobMode' => true,
+            'observations' => array(2 => array('rows' => array(2))))));
+    session_write_close();
+    echo 'seeded';
+}
+elseif ($argv[4] === 'candidate' || $argv[4] === 'job')
+{
+    $jobMode = $argv[4] === 'job';
+    $form = str_repeat($jobMode ? 'b' : 'a', 64);
+    try
+    {
+        $claim = SubmissionFollowUp::claimSource(array('submissionForm' => $form, 'csrfToken' => 'fixture-token',
+            'candidateID' => '7', 'regardingID' => '2', 'statusID' => '400'), $jobMode);
+        SubmissionFollowUp::finish($form, 'source', array('recorded' => false));
+        echo json_encode($claim['expected']);
+    }
+    catch (RuntimeException $e) { echo $e->getMessage(); }
+    session_write_close();
+}
+else
+{
+    $entry = SubmissionFollowUp::claim($ref, 'task');
+    // Simulate interruption after the pre-write claim, without a result receipt.
+    echo empty($entry['newClaim']) ? $entry['state'] : 'winner';
+    session_write_close();
+}
+CODE;
+        $start = static function ($mode) use ($directory, $id, $reference, $code) {
+            $pipes = array();
+            $process = proc_open(array(PHP_BINARY, '-d', 'session.save_handler=files', '-d', 'session.use_cookies=0',
+                '-d', 'session.cache_limiter=', '-r', $code, $directory, $id, $reference, $mode),
+                array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+            self::assertIsResource($process);
+            fclose($pipes[0]);
+            return array($process, $pipes);
+        };
+        $read = static function ($worker) {
+            [$process, $pipes] = $worker;
+            $output = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $errors = stream_get_contents($pipes[2]);
+            fclose($pipes[2]);
+            self::assertSame(0, proc_close($process), $errors);
+            return $output;
+        };
+        try
+        {
+            self::assertSame('seeded', $read($start('seed')));
+            $first = $start('claim');
+            $second = $start('claim');
+            $outcomes = array($read($first), $read($second));
+            sort($outcomes);
+            self::assertSame(array('claimed', 'winner'), $outcomes);
+            self::assertSame('claimed', $read($start('claim')));
+            foreach (array('candidate', 'job') as $origin)
+            {
+                self::assertSame('{"rows":[2]}', $read($start($origin)));
+                self::assertStringContainsString('Review the current status', $read($start($origin)));
+            }
+        }
+        finally
+        {
+            foreach (glob($directory . '/sess_*') as $file) unlink($file);
+            rmdir($directory);
+        }
+    }
+}

@@ -404,6 +404,9 @@ use OpenCATS\UI\QuickActionMenu;
         <br>
         <br>
 
+        <?php if (isset($_GET['submissionResult'])): ?>
+            <?php $submissionParentType = DATA_ITEM_JOBORDER; $submissionParentID = $this->jobOrderID; include LEGACY_ROOT . '/modules/tasks/SubmissionResult.tpl'; ?>
+        <?php endif; ?>
         <section class="card oc-joborder-pipeline">
             <div class="card-header bg-secondary-subtle py-1 px-2 fw-semibold">Candidate in Job Order</div>
             <div class="card-body p-2">
@@ -452,7 +455,11 @@ use OpenCATS\UI\QuickActionMenu;
             </script>
                 <?php endif; ?>
                 <script>
-                PipelineJobOrder_populate(<?php $this->_($this->data['jobOrderID']); ?>, 0, <?php $this->_($this->pipelineEntriesPerPage); ?>, 'dateCreatedInt', 'desc', <?php if ($this->isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJs($this->sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJs(CATSUtility::getIndexName()); ?>);
+                <?php
+                include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+                $pipelineReturn = SubmissionFollowUp::pipelineReturn($_GET);
+                ?>
+                PipelineJobOrder_populate(<?php $this->_($this->data['jobOrderID']); ?>, <?php echo (int) ($pipelineReturn['pipelinePage'] ?? 0); ?>, <?php echo (int) ($pipelineReturn['pipelineLimit'] ?? $this->pipelineEntriesPerPage); ?>, <?php echo Template::escapeJs($pipelineReturn['pipelineSort'] ?? 'dateCreatedInt'); ?>, <?php echo Template::escapeJs($pipelineReturn['pipelineDirection'] ?? 'desc'); ?>, <?php if ($this->isPopup) echo(1); else echo(0); ?>, 'ajaxPipelineTable', <?php echo Template::escapeJs($this->sessionCookie); ?>, 'ajaxPipelineTableIndicator', <?php echo Template::escapeJs(CATSUtility::getIndexName()); ?>);
             </script>
 
                 <?php if (!$this->isPopup): ?>

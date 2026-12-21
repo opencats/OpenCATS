@@ -29,6 +29,11 @@ class TasksUI extends UserInterface
             $this->quickAdd();
             return;
         }
+        if ($this->getAction() === 'submissionFollowUp')
+        {
+            $this->submissionFollowUp();
+            return;
+        }
         $tasks = new Tasks();
         $action = $this->getAction();
         $record = array();
@@ -144,6 +149,17 @@ class TasksUI extends UserInterface
             try { $pipelineChoices = $tasks->getPipelineChoices($record['dataItemType'], $record['dataItemID']); }
             catch (InvalidArgumentException $e) { /* Invalid submitted associations stay editable. */ }
         }
+        if ($view === 'Show' && isset($_GET['submissionReturn']))
+        {
+            include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+            try
+            {
+                $entry = SubmissionFollowUp::get($_GET['submissionReturn'], 'task');
+                if (in_array((int) $record['taskID'], array_map('intval', $entry['result']['taskIDs'] ?? array()), true))
+                    $this->_template->assign('submissionBack', SubmissionFollowUp::originURL($entry['event']));
+            }
+            catch (Throwable $error) { /* Native Task Show is still available. */ }
+        }
         $this->_template->assign('homeReturnFields', $this->_homeReturn);
         $this->_template->assign('pipelineChoices', $pipelineChoices);
         $this->_template->assign('activityTarget', $view === 'Show' && $this->getAction() === 'show' ? $tasks->getActivityTarget($record['taskID']) : array());
@@ -155,6 +171,176 @@ class TasksUI extends UserInterface
         $this->_template->assign('notice', is_string($_GET['notice'] ?? null) ? $_GET['notice'] : '');
         $this->_template->assign('users', $view === 'Error' ? array() : self::getUserChoices($record['assignedTo'] ?? null));
         $this->_template->display('./modules/tasks/' . $view . '.tpl');
+    }
+
+    private function submissionFollowUp()
+    {
+        include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+        $tasks = new Tasks();
+        $reference = $_GET['reference'] ?? null;
+        $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+        if (!isset($_SESSION['CATS']) || !$_SESSION['CATS']->isLoggedIn() ||
+            $this->getUserAccessLevel('tasks.show') < ACCESS_LEVEL_READ)
+        {
+            $this->_template->assign('active', $this);
+            $this->_template->assign('error', 'Task access denied.');
+            $this->_template->display('./modules/tasks/Error.tpl');
+            return;
+        }
+        $error = '';
+        $result = null;
+        $knownSource = false;
+        $attempted = false;
+        $record = null;
+        $back = CATSUtility::getIndexName() . '?m=tasks&assignedTo=all';
+        try
+        {
+            $entry = SubmissionFollowUp::get($reference, 'task');
+            $event = $entry['event'];
+            $knownSource = true;
+            $back = SubmissionFollowUp::originURL($event);
+            if ($post)
+            {
+                if (!$_SESSION['CATS']->isCSRFTokenValid($_POST['csrfToken'] ?? null))
+                    throw new RuntimeException('Please reopen the follow-up form.');
+                if (isset($_POST['dismiss']))
+                {
+                    if ($_POST['dismiss'] !== '1') throw new InvalidArgumentException('Invalid Task request.');
+                    if ($entry['state'] === 'ready')
+                    {
+                        $claim = SubmissionFollowUp::claim($reference, 'task');
+                        if (!empty($claim['newClaim'])) SubmissionFollowUp::finish($reference, 'task', array());
+                    }
+                    CATSUtility::transferURL($back);
+                    return;
+                }
+            }
+            if ($entry['state'] !== 'ready')
+            {
+                $result = $entry['result'] ?? array();
+                if ($entry['state'] === 'claimed')
+                    $error = 'Submission recorded. We could not confirm the Task was saved. Check the Tasks on this record or All Accessible Tasks before trying again.';
+            }
+            else
+            {
+                $context = $tasks->submissionContext($event);
+                $matches = $tasks->submissionMatches($event);
+                if ($matches)
+                {
+                    $result = array('saved' => false, 'taskIDs' => array_column($matches, 'taskID'));
+                    SubmissionFollowUp::finish($reference, 'task', $result);
+                }
+                else
+                {
+                    $next = SubmissionFollowUp::suggestedDueDate($event['eventDate']);
+                    $record = array_replace(Tasks::getDefaults(), array('title' => 'Ask the client for feedback',
+                        'description' => '', 'assignedTo' => (string) $_SESSION['CATS']->getUserID(),
+                        'dueDate' => TaskPresentation::date($next), 'purpose' => 'submission_feedback'));
+                    if ($post)
+                    {
+                        try
+                        {
+                            $fields = array('title', 'description', 'dueDate', 'priority', 'assignedTo');
+                            if (array_diff_key($_POST, array_flip(array_merge($fields, array('csrfToken')))))
+                                throw new InvalidArgumentException('Invalid Task details.');
+                            $values = array();
+                            foreach ($fields as $field)
+                            {
+                                if (!is_string($_POST[$field] ?? null)) throw new InvalidArgumentException('Invalid Task details.');
+                                $values[$field] = $_POST[$field];
+                            }
+                            $record = array_replace($record, $values);
+                            $values['dueDate'] = TaskPresentation::parseDate($values['dueDate']);
+                        }
+                        catch (InvalidArgumentException $invalid)
+                        {
+                            $error = $invalid->getMessage();
+                        }
+                        if ($error === '')
+                        {
+                            $claim = SubmissionFollowUp::claim($reference, 'task');
+                            if (empty($claim['newClaim'])) $result = $claim['result'] ?? array();
+                            else
+                            {
+                                if (!$_SESSION['CATS']->isCSRFTokenValid($_POST['csrfToken'] ?? null))
+                                    throw new RuntimeException('Please reopen the follow-up form.');
+                                $attempted = true;
+                                $result = $tasks->addSubmissionFollowUp($event, $values);
+                                if (!empty($result['retry']))
+                                {
+                                    $error = 'Submission recorded. ' . $result['message'];
+                                    $matches = $tasks->submissionMatches($event);
+                                    if ($matches)
+                                    {
+                                        $result = array('saved' => false, 'taskIDs' => array_column($matches, 'taskID'));
+                                        SubmissionFollowUp::finish($reference, 'task', $result);
+                                    }
+                                    else
+                                    {
+                                        $reference = SubmissionFollowUp::retry($reference, $claim);
+                                        $result = null;
+                                    }
+                                }
+                                else
+                                {
+                                    SubmissionFollowUp::finish($reference, 'task', $result);
+                                    if (!empty($result['review']))
+                                        $error = 'Submission recorded. Review the Tasks on this record before arranging another follow-up.';
+                                    elseif (!empty($result['taskIDs']))
+                                    {
+                                        $destination = SubmissionFollowUp::originURL($event, $reference);
+                                        if (str_contains($destination, 'submissionResult='))
+                                        {
+                                            CATSUtility::transferURL($destination);
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Throwable $failure)
+        {
+            $record = null;
+            if (is_array($result) && array_key_exists('saved', $result) && !empty($result['taskIDs']))
+            {
+                // A confirmed result survives an unavailable continuation or refresh.
+                $error = '';
+            }
+            else
+            {
+                $error = ($knownSource ? 'Submission recorded. ' : '') .
+                    (!empty($result['retry']) ? 'Follow-up Task could not be saved. ' :
+                        ($attempted ? 'We could not confirm the Task was saved. ' : 'Follow-up is unavailable. ')) .
+                    'Check the Tasks on this record or All Accessible Tasks before trying again.';
+                $result = array();
+            }
+        }
+
+        $this->_template->assign('active', $this);
+        $this->_template->assign('error', $error);
+        $this->_template->assign('submissionBack', $back);
+        $this->_template->assign('submissionReference', is_string($reference) ? $reference : '');
+        $this->_template->assign('users', self::getUserChoices());
+        if ($result === null && $record !== null)
+        {
+            $this->_template->assign('action', 'add');
+            $this->_template->assign('task', $record);
+            $this->_template->assign('submissionContext', $context);
+            $this->_template->assign('permissions', array('manage' => true));
+            $this->_template->display('./modules/tasks/Form.tpl');
+        }
+        else
+        {
+            try { $readable = $tasks->getByIDs($result['taskIDs'] ?? array()); }
+            catch (Throwable $failure) { $readable = array(); }
+            $this->_template->assign('saved', !empty($result['saved']));
+            $this->_template->assign('matches', $readable);
+            $this->_template->display('./modules/tasks/SubmissionFollowUp.tpl');
+        }
     }
 
     private function quickAdd()
