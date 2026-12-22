@@ -53,6 +53,26 @@ if ($argv[4] === 'seed')
     session_write_close();
     echo 'seeded';
 }
+elseif ($argv[4] === 'requirement')
+{
+    $reference = SubmissionFollowUp::requirementOffer(array('requirementID'=>12, 'revision'=>2));
+    $first = SubmissionFollowUp::presentRequirement($reference);
+    $second = SubmissionFollowUp::presentRequirement($reference);
+    $older = SubmissionFollowUp::reviewRequirementChoices($reference, array());
+    $newer = SubmissionFollowUp::reviewRequirementChoices($reference, array(array('taskID'=>8)));
+    $latest = SubmissionFollowUp::reviewRequirementChoices($reference, array());
+    $entry = SubmissionFollowUp::get($reference, 'requirement');
+    $reviewed = SubmissionFollowUp::reviewedRequirementChoices($entry, $older);
+    $otherReviewed = SubmissionFollowUp::reviewedRequirementChoices($entry, $newer);
+    $lastReviewed = SubmissionFollowUp::reviewedRequirementChoices($entry, $latest);
+    $claim = SubmissionFollowUp::claim($reference, 'requirement', array('reviewedTasks'=>$reviewed));
+    $replay = SubmissionFollowUp::claim($reference, 'requirement');
+    SubmissionFollowUp::finish($reference, 'requirement', array('saved'=>true,'taskIDs'=>array(9)));
+    $receipt = SubmissionFollowUp::presentRequirement($reference);
+    echo json_encode(array($first['event']['requirementID'], $second, $claim['binding']['reviewedTasks'], $otherReviewed, $lastReviewed,
+        !empty($claim['newClaim']), empty($replay['newClaim']), $receipt['result']));
+    session_write_close();
+}
 elseif (in_array($argv[4], array('result', 'result-missing', 'result-wrong-parent'), true))
 {
     require_once 'lib/Template.php';
@@ -146,6 +166,7 @@ CODE;
                 self::assertSame('{"rows":[2]}', $read($start($origin)));
                 self::assertStringContainsString('Review the current status', $read($start($origin)));
             }
+            self::assertSame('[12,null,[],[8],[],true,true,{"saved":true,"taskIDs":[9]}]', $read($start('requirement')));
             $receipt = $read($start('result'));
             self::assertStringContainsString('Task saved.', $receipt);
             self::assertStringContainsString('All Accessible Tasks', $receipt);

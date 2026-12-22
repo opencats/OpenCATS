@@ -69,6 +69,16 @@ class CompaniesUI extends UserInterface
                     CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, $e instanceof InvalidArgumentException ? $e->getMessage() : 'Unable to save. Reload the record and check its current details.');
                     return;
                 }
+                if (($_POST['operation'] ?? null) === 'qualify' && $saved['qualified_at'] && $saved['identified_at'])
+                {
+                    include_once(LEGACY_ROOT . '/lib/RequirementFollowUp.php');
+                    $event = RequirementFollowUp::event($saved, $_POST);
+                    $reference = null;
+                    try { $reference = SubmissionFollowUp::requirementOffer($event); }
+                    catch (Throwable $error) { /* Qualification was committed independently. */ }
+                    CATSUtility::transferURL(RequirementFollowUp::originURL($event, $reference));
+                    return;
+                }
                 $destination = 'companies&a=show&companyID=' . (int) $saved['company_id'];
                 if (is_string($_POST['contactID'] ?? null) && $_POST['contactID'] == $saved['contact_id'])
                     $destination = 'contacts&a=show&contactID=' . (int) $saved['contact_id'];

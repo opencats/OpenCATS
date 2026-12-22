@@ -31,7 +31,21 @@
         });
     }
 
-    document.addEventListener('DOMContentLoaded', function () { initialiseDates(document); });
+    document.addEventListener('DOMContentLoaded', function () {
+        initialiseDates(document);
+        const form = document.querySelector('[data-requirement-follow-up]');
+        if (!form) return;
+        const initial = new URLSearchParams(new FormData(form)).toString();
+        form.addEventListener('keydown', function (event) {
+            // Let the native date and select controls handle Escape themselves.
+            if (event.key !== 'Escape' || event.defaultPrevented ||
+                event.target.closest('select, [data-task-date]')) return;
+            event.preventDefault();
+            const changed = new URLSearchParams(new FormData(form)).toString() !== initial;
+            if (changed && !window.confirm('Discard your changes to this follow-up?')) return;
+            form.requestSubmit(form.querySelector('[name="dismiss"]'));
+        });
+    });
 
     document.addEventListener('click', async function (event) {
         const trigger = event.target.closest('[data-task-quick-add]');

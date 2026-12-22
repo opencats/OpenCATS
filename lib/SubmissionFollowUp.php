@@ -75,6 +75,47 @@ class SubmissionFollowUp
         self::store($reference, $entry);
     }
 
+    /** Requirement offers share the bounded confirmation store and persisted claim. */
+    public static function requirementOffer($event)
+    {
+        return self::issue(array('kind' => 'requirement', 'event' => $event));
+    }
+
+    public static function presentRequirement($reference)
+    {
+        $entry = self::get($reference, 'requirement');
+        if ($entry['state'] !== 'ready') return $entry;
+        if (!empty($entry['presented'])) return null;
+        $entry['presented'] = true;
+        self::store($reference, $entry);
+        return $entry;
+    }
+
+    public static function reviewRequirementChoices($reference, $matches)
+    {
+        $entry = self::get($reference, 'requirement');
+        if ($entry['state'] !== 'ready') return '';
+        $rendering = bin2hex(random_bytes(16));
+        $entry['renderings'][$rendering] = array_map('intval', array_column($matches, 'taskID'));
+        $entry['renderings'] = array_slice($entry['renderings'], -12, null, true);
+        self::store($reference, $entry);
+        return $rendering;
+    }
+
+    /** A newer rendering must never change the choices seen in an older tab. */
+    public static function reviewedRequirementChoices($entry, $rendering)
+    {
+        if (!is_string($rendering) || !isset($entry['renderings'][$rendering]))
+            throw new InvalidArgumentException('Review the current follow-ups before confirming.');
+        return $entry['renderings'][$rendering];
+    }
+
+    public static function retryRequirement($reference, $entry)
+    {
+        self::finish($reference, 'requirement', array());
+        return self::requirementOffer($entry['event']);
+    }
+
     public static function suggestedDueDate($eventDate)
     {
         if (!DateUtility::isValidDatabaseDateTime($eventDate)) throw new InvalidArgumentException('Invalid submission date.');

@@ -579,7 +579,7 @@ class Tasks
         return count($this->getAll($filters));
     }
 
-    private function validate($values, $current = array())
+    private function validate($values, $current = array(), $lockAssignee = false)
     {
         $defaults = self::getDefaults();
         if (!is_array($values) || array_diff_key($values, $defaults)) throw new InvalidArgumentException('Unknown Task fields.');
@@ -606,8 +606,9 @@ class Tasks
         if ($record['dataItemType'] === null && $record['assignedTo'] === null) throw new InvalidArgumentException('Standalone Tasks require an assignee.');
         if ($record['assignedTo'] !== null && (empty($current) || $record['assignedTo'] != $current['assignedTo']))
         {
-            $user = (new Users())->get($record['assignedTo']);
-            if (empty($user) || $user['accessLevel'] <= ACCESS_LEVEL_DISABLED) throw new InvalidArgumentException('Choose an active Task assignee.');
+            $user = (new Users())->get($record['assignedTo'], $lockAssignee);
+            if (empty($user) || $user['accessLevel'] <= ACCESS_LEVEL_DISABLED) throw new InvalidArgumentException($lockAssignee ?
+                'The selected recruiter is no longer available. Choose another recruiter or Unassigned.' : 'Choose an active Task assignee.');
         }
         return $record;
     }
@@ -754,6 +755,62 @@ class Tasks
             }
             throw $error;
         }
+    }
+
+    /** Checked reads for the qualification confirmation, including the existing link. */
+    public function requirementFollowUps($row, $lock = false)
+    {
+        if (!$this->hasAccess('tasks.show', ACCESS_LEVEL_READ))
+            throw new RuntimeException('Follow-up unavailable.');
+        $parents = '(data_item_type=' . DATA_ITEM_COMPANY . ' AND data_item_id=' . (int) $row['company_id'] . ')';
+        if ($row['contact_id'])
+            $parents .= ' OR (data_item_type=' . DATA_ITEM_CONTACT . ' AND data_item_id=' . (int) $row['contact_id'] . ')';
+        $suffix = $lock ? ' FOR UPDATE' : '';
+        $replacement = null;
+        if ($row['task_id'])
+        {
+            if (!$this->_db->query($this->selectSQL() . ' WHERE task_id=' . (int) $row['task_id'] .
+                ' AND (' . $parents . ')' . $suffix, true))
+                throw new RuntimeException('Unable to check the linked Task.');
+            $linked = $this->_db->getAssoc();
+            if (!$this->canRead($linked)) throw new RuntimeException('Review the existing follow-up.');
+            if (in_array($linked['status'], array('open', 'in_progress'), true))
+                return array('linked' => true, 'matches' => array($linked), 'replacement' => null);
+            $replacement = $linked;
+        }
+        if (!$this->hasAccess('tasks.list', ACCESS_LEVEL_READ))
+            throw new RuntimeException('Unable to check existing follow-ups.');
+        if (!$this->_db->query($this->selectSQL() . ' WHERE (' . $parents . ')' .
+            " AND purpose='relationship_follow_up' AND status IN ('open','in_progress')" .
+            ' ORDER BY due_date IS NULL, due_date, task_id' . $suffix, true))
+            throw new RuntimeException('Unable to check existing follow-ups.');
+        $matches = $this->_db->getAllAssoc();
+        $parentRecords = array();
+        foreach ($matches as $task)
+        {
+            $type = $task['dataItemType'];
+            $id = $task['dataItemID'];
+            if (!isset($parentRecords[$type][$id]))
+                $parentRecords[$type][$id] = ($type == DATA_ITEM_COMPANY ?
+                    (new Companies())->get($id) : (new Contacts())->get($id)) ?: array();
+        }
+        return array('linked' => false, 'replacement' => $replacement,
+            'matches' => array_values(array_filter($matches, fn($task) => $this->canRead($task, $parentRecords))));
+    }
+
+    /** The requirement owns the transaction that also records the Task link and audit. */
+    public function insertRequirementFollowUp($row, $values)
+    {
+        if (array_diff_key($values, array_flip(array('title', 'description', 'dueDate', 'priority', 'assignedTo'))))
+            throw new InvalidArgumentException('Invalid Task details.');
+        $type = $row['contact_id'] ? DATA_ITEM_CONTACT : DATA_ITEM_COMPANY;
+        $id = $row['contact_id'] ?: $row['company_id'];
+        $record = $this->validate(array_replace($values, array('status' => 'open', 'purpose' => 'relationship_follow_up',
+            'dataItemType' => $type, 'dataItemID' => $id, 'candidateJobOrderID' => null)), array(), true);
+        if (!$record['dueDate']) throw new InvalidArgumentException('Choose the agreed follow-up date.');
+        $this->getParentContext($type, $id, true);
+        $this->authorizeAssociations($record, true);
+        return $this->insertTask($record);
     }
 
     /** Shared validated Task insert and required History, in the caller's transaction. */

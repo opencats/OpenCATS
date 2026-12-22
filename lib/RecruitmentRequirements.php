@@ -143,12 +143,13 @@ class RecruitmentRequirements
         return $readable;
     }
 
-    public function forCompany($company, $contact = null, $job = null, $after = 0)
+    public function forCompany($company, $contact = null, $job = null, $after = 0, $exact = null)
     {
         if (!$this->can('companies.show') || !$this->can('joborders.show')) return array();
         $where = ' AND r.company_id=' . self::id($company);
         if ($contact) $where .= ' AND r.contact_id=' . self::id($contact);
         if ($job) $where .= ' AND r.joborder_id=' . self::id($job);
+        if ($exact) $where .= ' AND r.requirement_id=' . self::id($exact);
         $sql = "SELECT r.*, j.title AS job_title,
             CONCAT_WS(' ',originator.first_name,originator.last_name) AS originator_name,
             CONCAT_WS(' ',acquirer.first_name,acquirer.last_name) AS acquirer_name" . $this->visibility(true) . $where;
@@ -405,6 +406,89 @@ class RecruitmentRequirements
         if (!(new History())->storeHistoryData(DATA_ITEM_REQUIREMENT, $id, $action,
             json_encode($before, JSON_THROW_ON_ERROR), json_encode($after, JSON_THROW_ON_ERROR), $reason))
             throw new RuntimeException('Unable to record requirement history.');
+    }
+
+    /** Current qualified source and its eligible Task choices, checked against the committed event. */
+    public function followUpContext($event, $lock = false)
+    {
+        $row = $this->get($event['requirementID']);
+        if ($lock)
+        {
+            $this->writeAllowed($row['company_id'], $row['contact_id'], true);
+            $row = $this->get($event['requirementID'], true);
+        }
+        if (!$this->canEdit($row) || !$row['identified_at'] || !$row['qualified_at'] ||
+            $row['disposition'] !== 'open' || $row['joborder_id'] ||
+            $row['revision'] != $event['revision'] || $row['qualified_at'] !== $event['qualifiedAt'] ||
+            $row['company_id'] != $event['companyID'] || $row['contact_id'] != $event['contactID'])
+            $this->denied();
+        if ($row['contact_id'])
+        {
+            $contact = (new Contacts())->get($row['contact_id']);
+            if (!$contact || $contact['companyID'] != $row['company_id'] || $contact['leftCompany']) $this->denied();
+        }
+        $tasks = new Tasks();
+        $choices = $tasks->requirementFollowUps($row, $lock);
+        $type = $row['contact_id'] ? DATA_ITEM_CONTACT : DATA_ITEM_COMPANY;
+        $id = $row['contact_id'] ?: $row['company_id'];
+        $parent = $tasks->getParentContext($type, $id);
+        try { $tasks->getParentContext($type, $id, true); $canCreate = true; }
+        catch (RuntimeException $error) { $canCreate = false; }
+        return $choices + array('row' => $row, 'parent' => $parent, 'canCreate' => $canCreate);
+    }
+
+    /** Create and link, or explicitly link existing work, using one checked transaction. */
+    public function confirmFollowUp($event, $values, $selected = null, $reviewedTasks = array())
+    {
+        if (!$this->db->beginTransaction()) throw new RuntimeException('Unable to save follow-up.');
+        $committing = false;
+        $retry = false;
+        try
+        {
+            $context = $this->followUpContext($event, true);
+            if ($context['linked'])
+            {
+                $result = array('saved' => false, 'taskIDs' => array_column($context['matches'], 'taskID'));
+            }
+            else
+            {
+                $before = $context['row'];
+                $id = (int) $before['requirement_id'];
+                if ($selected !== null)
+                {
+                    $taskID = self::id($selected);
+                    if (!in_array($taskID, array_map('intval', array_column($context['matches'], 'taskID')), true))
+                        $this->denied();
+                }
+                else
+                {
+                    if (!$context['canCreate']) $this->denied();
+                    $retry = true;
+                    if (array_diff(array_map('intval', array_column($context['matches'], 'taskID')), $reviewedTasks))
+                        throw new InvalidArgumentException('Review the existing follow-ups before saving a new Task.');
+                    $taskID = (new Tasks())->insertRequirementFollowUp($before, $values);
+                }
+                $retry = true;
+                if (!$this->db->query('UPDATE recruitment_requirement SET task_id=' . (int) $taskID .
+                    ', revision=revision+1 WHERE requirement_id=' . $id, true))
+                    throw new RuntimeException('Unable to link follow-up.');
+                $after = $this->get($id, true);
+                unset($before['create_key'], $before['original_request'], $before['instruction_request'],
+                    $after['create_key'], $after['original_request'], $after['instruction_request']);
+                $this->audit($id, 'edit', $before, $after, '');
+                $result = array('saved' => $selected === null, 'linked' => $selected !== null, 'taskIDs' => array($taskID));
+            }
+            $committing = true;
+            if (!$this->db->commitTransaction()) throw new RuntimeException('Unable to confirm follow-up.');
+            return $result;
+        }
+        catch (Throwable $error)
+        {
+            if ($this->db->rollbackTransaction() && !$committing)
+                return $retry ? array('retry' => true, 'message' => $error instanceof InvalidArgumentException ?
+                    $error->getMessage() : 'Follow-up Task could not be saved.') : array('review' => true);
+            throw $error;
+        }
     }
 
     public function canCreateJob()

@@ -78,6 +78,431 @@ class RecruitmentRequirementTest extends DatabaseTestCase
         self::fail('Expected the requirement change to be rejected.');
     }
 
+    private function qualifyForFollowUp($extra = array())
+    {
+        require_once LEGACY_ROOT . '/lib/RequirementFollowUp.php';
+        $lead = $this->create($extra);
+        $qualified = $this->requirements->save($this->input($lead, 'qualify'));
+        return array($qualified, \RequirementFollowUp::event($qualified, $extra));
+    }
+
+    private function followUpValues($assignee = 901)
+    {
+        return array('title'=>'Follow up with the client', 'description'=>'', 'priority'=>'normal',
+            'assignedTo'=>$assignee, 'dueDate'=>'2027-01-06');
+    }
+
+    public function testQualifiedRequirementCreatesAndAuditsOnlyItsOwnFollowUp(): void
+    {
+        [$qualified, $event] = $this->qualifyForFollowUp(array('contactID'=>'901'));
+        self::assertTrue($event['contactOrigin']);
+        self::assertSame(array(), $this->requirements->followUpContext($event)['matches']);
+        self::assertNull($qualified['task_id']);
+        $result = $this->requirements->confirmFollowUp($event, $this->followUpValues());
+        self::assertTrue($result['saved']);
+        $task = (new \Tasks())->get($result['taskIDs'][0]);
+        self::assertEquals(DATA_ITEM_CONTACT, $task['dataItemType']);
+        self::assertEquals(901, $task['dataItemID']);
+        self::assertEquals(901, $task['assignedTo']);
+        self::assertSame('Follow up with the client', $task['title']);
+        self::assertSame('', $task['description']);
+        self::assertSame('2027-01-06', $task['dueDate']);
+        self::assertSame('relationship_follow_up', $task['purpose']);
+        $after = $this->requirements->get($qualified['requirement_id']);
+        self::assertEquals($task['taskID'], $after['task_id']);
+        self::assertEquals($qualified['revision'] + 1, $after['revision']);
+        self::assertSame($qualified['qualified_at'], $after['qualified_at']);
+        self::assertSame(array('edit','qualify','identify'), array_column($this->requirements->getHistory($after['requirement_id']), 'theField'));
+        self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues()));
+        [$second, $secondEvent] = $this->qualifyForFollowUp(array('contactID'=>'901'));
+        $matches = $this->requirements->followUpContext($secondEvent)['matches'];
+        self::assertEquals(array($task['taskID']), array_column($matches, 'taskID'));
+        $distinct = $this->requirements->confirmFollowUp($secondEvent, $this->followUpValues(), null, array($task['taskID']));
+        self::assertTrue($distinct['saved']);
+        self::assertNotEquals($task['taskID'], $distinct['taskIDs'][0]);
+        self::assertEquals($task['taskID'], $this->requirements->get($qualified['requirement_id'])['task_id']);
+    }
+
+    public function testQualifiedCompanyRequirementLinksExistingColleagueTask(): void
+    {
+        $tasks = new \Tasks();
+        $taskID = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_COMPANY, 'dataItemID'=>901));
+        $other = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_CONTACT, 'dataItemID'=>901));
+        [$qualified, $event] = $this->qualifyForFollowUp();
+        $context = $this->requirements->followUpContext($event);
+        self::assertSame(array($taskID), array_map('intval', array_column($context['matches'], 'taskID')));
+        $this->levels['tasks.add'] = ACCESS_LEVEL_READ;
+        self::assertFalse($this->requirements->followUpContext($event)['canCreate']);
+        $result = $this->requirements->confirmFollowUp($event, array(), $taskID);
+        self::assertTrue($result['linked']);
+        self::assertEquals($taskID, $this->requirements->get($qualified['requirement_id'])['task_id']);
+        self::assertNotEmpty($tasks->get($other));
+        self::assertSame(2, $this->countRows('task', '1=1'));
+    }
+
+    public function testQualificationFollowUpRollbackPreservesQualificationAndPermitsRetry(): void
+    {
+        [$qualified, $event] = $this->qualifyForFollowUp();
+        $invalid = $this->requirements->confirmFollowUp($event, array_replace($this->followUpValues(), array('dueDate'=>'')));
+        self::assertTrue($invalid['retry']);
+        $failures = array('BEFORE INSERT ON task FOR EACH ROW',
+            'BEFORE INSERT ON history FOR EACH ROW', 'BEFORE UPDATE ON recruitment_requirement FOR EACH ROW',
+            'BEFORE INSERT ON history FOR EACH ROW BEGIN IF NEW.data_item_type=' . DATA_ITEM_REQUIREMENT . ' THEN');
+        foreach ($failures as $index => $trigger)
+        {
+            $this->db->query('CREATE TRIGGER requirement_followup_test_failure ' . $trigger .
+                " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture follow-up failure';" .
+                ($index === 3 ? ' END IF; END' : ''));
+            try
+            {
+                $result = $this->requirements->confirmFollowUp($event, $this->followUpValues());
+                self::assertTrue($result['retry']);
+                self::assertSame(0, $this->countRows('task', '1=1'));
+                self::assertSame(0, $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK));
+                self::assertEquals($qualified, $this->requirements->get($qualified['requirement_id']) + array('created_job'=>false));
+            }
+            finally { $this->db->query('DROP TRIGGER requirement_followup_test_failure'); }
+        }
+        self::assertTrue($this->requirements->confirmFollowUp($event, $this->followUpValues())['saved']);
+    }
+
+    public function testLostFollowUpCommitAcknowledgementRequiresReview(): void
+    {
+        [$qualified, $event] = $this->qualifyForFollowUp();
+        $db = $this->db;
+        $proxy = $this->createStub(\DatabaseConnection::class);
+        $proxy->method('beginTransaction')->willReturnCallback(fn() => $db->beginTransaction());
+        $proxy->method('getAssoc')->willReturnCallback(fn($sql = null) => $db->getAssoc($sql));
+        $proxy->method('makeQueryString')->willReturnCallback(fn($value) => $db->makeQueryString($value));
+        $proxy->method('query')->willReturnCallback(fn($sql,$ignore = false) => $db->query($sql,$ignore));
+        $proxy->method('commitTransaction')->willReturnCallback(function () use ($db) {
+            self::assertTrue($db->commitTransaction());
+            return false; // The server committed, but the caller did not receive confirmation.
+        });
+        $proxy->method('rollbackTransaction')->willReturnCallback(fn() => $db->rollbackTransaction());
+        $model = new \RecruitmentRequirements();
+        (new \ReflectionProperty(\RecruitmentRequirements::class, 'db'))->setValue($model, $proxy);
+        try
+        {
+            $model->confirmFollowUp($event, $this->followUpValues());
+            self::fail('An uncertain commit must not be reported as a confirmed save or retry.');
+        }
+        catch (\RuntimeException $error) { self::assertSame('Unable to confirm follow-up.', $error->getMessage()); }
+        $actual = $this->requirements->get($qualified['requirement_id']);
+        self::assertNotEmpty($actual['task_id']);
+        self::assertEquals($qualified['revision'] + 1, $actual['revision']);
+        self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues()));
+        self::assertSame(1, $this->countRows('task','1=1'));
+    }
+
+    private function createFollowUpRunner()
+    {
+        $runner = tempnam(sys_get_temp_dir(), 'requirement-race-');
+        file_put_contents($runner, <<<'RUNNER'
+<?php
+require 'vendor/autoload.php';
+define('LEGACY_ROOT', '.');
+define('DATABASE_NAME', 'cats_integrationtest');
+define('DATABASE_HOST', 'integrationtestdb');
+require 'config.php';
+require 'constants.php';
+require 'lib/DatabaseConnection.php';
+require 'lib/CATSUtility.php';
+require 'lib/RecruitmentRequirements.php';
+$_SESSION['CATS'] = new class {
+    public function getUserID() { return 1; }
+    public function isLoggedIn() { return true; }
+    public function getAccessLevel($key) { return ACCESS_LEVEL_SA; }
+    public function getRealAccessLevel() { return ACCESS_LEVEL_SA; }
+    public function getTimeZoneOffset() { return 0; }
+    public function getDateFormat() { return DATE_FORMAT_MMDDYY; }
+    public function isTimeFormat24() { return false; }
+};
+$input = json_decode(trim(fgets(STDIN)), true);
+echo "ready\n";
+fflush(STDOUT);
+fgets(STDIN);
+echo json_encode((new RecruitmentRequirements())->confirmFollowUp($input['event'], $input['values'],
+    $input['selected'], $input['reviewed']));
+RUNNER
+        );
+        return $runner;
+    }
+
+    public function testAssigneeDisabledWhileConfirmationWaitsForCompany(): void
+    {
+        foreach (array(array(), array('contactID'=>'901')) as $origin)
+        {
+            [$qualified, $event] = $this->qualifyForFollowUp($origin);
+            $runner = $this->createFollowUpRunner();
+            $pipes = array();
+            $worker = null;
+            $taskCount = $this->countRows('task', '1=1');
+            $taskHistory = $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK);
+            try
+            {
+                self::assertTrue($this->db->beginTransaction());
+                $this->db->getAssoc('SELECT company_id FROM company WHERE company_id=901 FOR UPDATE');
+                $worker = proc_open(array(PHP_BINARY, $runner),
+                    array(0=>array('pipe','r'),1=>array('pipe','w'),2=>array('pipe','w')), $pipes);
+                self::assertIsResource($worker);
+                $matches = array_column($this->requirements->followUpContext($event)['matches'], 'taskID');
+                fwrite($pipes[0], json_encode(array('event'=>$event,'values'=>$this->followUpValues(),
+                    'selected'=>null,'reviewed'=>$matches)) . "\n");
+                self::assertSame("ready\n", fgets($pipes[1]));
+                fwrite($pipes[0], "go\n");
+                fclose($pipes[0]);
+                $deadline = microtime(true) + 5;
+                do
+                {
+                    $waiting = array_filter($this->db->getAllAssoc('SHOW PROCESSLIST'),
+                        fn($row) => strpos($row['Info'] ?? '', 'SELECT company_id FROM company WHERE company_id=901 FOR UPDATE') === 0);
+                    if ($waiting) break;
+                    usleep(10000);
+                } while (microtime(true) < $deadline);
+                self::assertCount(1, $waiting);
+                self::assertTrue($this->db->query('UPDATE user SET access_level=' . ACCESS_LEVEL_DISABLED . ' WHERE user_id=901'));
+                self::assertTrue($this->db->commitTransaction());
+                $result = json_decode(stream_get_contents($pipes[1]), true);
+                self::assertTrue($result['retry'], json_encode($result));
+                self::assertStringContainsString('selected recruiter', $result['message']);
+                self::assertSame($taskCount, $this->countRows('task', '1=1'));
+                self::assertSame($taskHistory, $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK));
+                self::assertNull($this->requirements->get($qualified['requirement_id'])['task_id']);
+                self::assertSame(array('qualify','identify'), array_column($this->requirements->getHistory($qualified['requirement_id']), 'theField'));
+                $replacement = $origin ? null : 1;
+                $saved = $this->requirements->confirmFollowUp($event, $this->followUpValues($replacement), null, $matches);
+                self::assertTrue($saved['saved']);
+                self::assertEquals($replacement, (new \Tasks())->get($saved['taskIDs'][0])['assignedTo']);
+                $this->db->query('UPDATE user SET access_level=500 WHERE user_id=901');
+            }
+            finally
+            {
+                $this->db->rollbackTransaction();
+                foreach ($pipes as $pipe) if (is_resource($pipe)) fclose($pipe);
+                if (is_resource($worker)) proc_close($worker);
+                unlink($runner);
+            }
+        }
+    }
+
+    public function testNewCommitmentsRequireReviewOnBothOrigins(): void
+    {
+        $tasks = new \Tasks();
+        foreach (array(array(), array('contactID'=>'901')) as $origin)
+        {
+            [$qualified, $event] = $this->qualifyForFollowUp($origin);
+            $previous = array_column($this->requirements->followUpContext($event)['matches'], 'taskID');
+            $new = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+                'dataItemType'=>$origin ? DATA_ITEM_CONTACT : DATA_ITEM_COMPANY, 'dataItemID'=>901));
+            $count = $this->countRows('task','1=1');
+            $history = $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK);
+            self::assertTrue($this->requirements->confirmFollowUp($event, $this->followUpValues(), null, $previous)['retry']);
+            self::assertSame($count, $this->countRows('task','1=1'));
+            self::assertSame($history, $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK));
+            self::assertNull($this->requirements->get($qualified['requirement_id'])['task_id']);
+            self::assertSame(array('qualify','identify'), array_column($this->requirements->getHistory($qualified['requirement_id']), 'theField'));
+            self::assertTrue($this->requirements->confirmFollowUp($event, $this->followUpValues(), null, array_merge($previous, array($new)))['saved']);
+            self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues(), null, array_merge($previous, array($new))));
+            self::assertSame($count + 1, $this->countRows('task','1=1'));
+            self::assertSame($history + 1, $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK));
+        }
+    }
+
+    public function testCancelledFollowUpReplacementAndReopenedTaskPrecedence(): void
+    {
+        $tasks = new \Tasks();
+        $old = $tasks->add($this->followUpValues() + array('purpose'=>'general',
+            'dataItemType'=>DATA_ITEM_COMPANY, 'dataItemID'=>901));
+        $tasks->update($old, array('status'=>'cancelled'));
+        [$qualified, $event] = $this->qualifyForFollowUp(array('taskID'=>$old));
+        self::assertEquals($old, $this->requirements->followUpContext($event)['replacement']['taskID']);
+        $tasks->update($old, array('status'=>'open'));
+        self::assertTrue($this->requirements->followUpContext($event)['linked']);
+        self::assertEquals(array($old), $this->requirements->confirmFollowUp($event, $this->followUpValues())['taskIDs']);
+        self::assertSame(1, $this->countRows('task','1=1'));
+        $tasks->update($old, array('status'=>'cancelled'));
+        $former = $tasks->get($old);
+        $history = $tasks->getHistory($old);
+        $result = $this->requirements->confirmFollowUp($event, $this->followUpValues());
+        self::assertTrue($result['saved']);
+        $new = $result['taskIDs'][0];
+        self::assertNotEquals($old, $new);
+        self::assertEquals($former, $tasks->get($old));
+        self::assertEquals($history, $tasks->getHistory($old));
+        $edit = $this->requirements->getHistory($qualified['requirement_id'])[0];
+        self::assertSame('edit', $edit['theField']);
+        self::assertEquals($old, json_decode($edit['previousValue'], true)['task_id']);
+        self::assertEquals($new, json_decode($edit['newValue'], true)['task_id']);
+    }
+
+    public function testFollowUpChoiceReadsDoNotGrowPerTaskOnSameParent(): void
+    {
+        [$qualified, $event] = $this->qualifyForFollowUp(array('contactID'=>'901'));
+        $tasks = new \Tasks();
+        $measure = function () use ($event) {
+            $before = (int)$this->db->getAssoc("SHOW SESSION STATUS LIKE 'Com_select'")['Value'];
+            $matches = $this->requirements->followUpContext($event)['matches'];
+            $after = (int)$this->db->getAssoc("SHOW SESSION STATUS LIKE 'Com_select'")['Value'];
+            return array($after-$before, array_map('intval', array_column($matches, 'taskID')));
+        };
+        [$zero, $empty] = $measure();
+        self::assertSame(array(), $empty);
+        $ids = array();
+        for ($i = 0; $i < 11; $i++)
+        {
+            $ids[] = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+                'dataItemType'=>DATA_ITEM_COMPANY, 'dataItemID'=>901));
+            if ($i === 0) [$one, $single] = $measure();
+        }
+        [$many, $multiple] = $measure();
+        self::assertSame(array((int)$ids[0]), $single);
+        self::assertEquals($ids, $multiple);
+        self::assertSame($one, $many);
+        self::assertLessThanOrEqual($zero + 1, $many);
+    }
+
+    public function testSupersededQualificationCannotConfirm(): void
+    {
+        foreach (array(array(), array('contactID'=>'901')) as $origin)
+        {
+            [$qualified, $event] = $this->qualifyForFollowUp($origin);
+            $cleared = $this->requirements->save($this->input($qualified, 'unqualify', array('reason'=>'Changed requirement')));
+            self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues()));
+            $again = $this->requirements->save($this->input($cleared, 'qualify'));
+            self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues()));
+            self::assertNull($this->requirements->get($again['requirement_id'])['task_id']);
+            self::assertSame(0, $this->countRows('task', '1=1'));
+        }
+    }
+
+    public function testCompetingRequirementFollowUpLinkAndCreate(): void
+    {
+        [$qualified, $event] = $this->qualifyForFollowUp();
+        $existing = (new \Tasks())->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_COMPANY, 'dataItemID'=>901));
+        $runner = $this->createFollowUpRunner();
+        $workers = array();
+        try
+        {
+            self::assertTrue($this->db->beginTransaction());
+            $this->db->getAssoc('SELECT company_id FROM company WHERE company_id=901 FOR UPDATE');
+            foreach (array($existing, null) as $selection)
+            {
+                $pipes = array();
+                $worker = proc_open(array(PHP_BINARY, $runner), array(0=>array('pipe','r'),1=>array('pipe','w'),2=>array('pipe','w')), $pipes);
+                self::assertIsResource($worker);
+                $workers[] = array($worker,$pipes);
+                fwrite($pipes[0], json_encode(array('event'=>$event,'values'=>$this->followUpValues(),
+                    'selected'=>$selection,'reviewed'=>array($existing))) . "\n");
+                self::assertSame("ready\n", fgets($pipes[1]));
+            }
+            foreach ($workers as [$worker,$pipes]) { fwrite($pipes[0], "go\n"); fclose($pipes[0]); }
+            $deadline = microtime(true) + 5;
+            do
+            {
+                $waiting = array_filter($this->db->getAllAssoc('SHOW PROCESSLIST'),
+                    fn($row) => strpos($row['Info'] ?? '', 'SELECT company_id FROM company WHERE company_id=901 FOR UPDATE') === 0);
+                if (count($waiting) === 2) break;
+                usleep(10000);
+            } while (microtime(true) < $deadline);
+            self::assertCount(2, $waiting);
+            self::assertTrue($this->db->commitTransaction());
+            $results = array();
+            foreach ($workers as [$worker,$pipes])
+            {
+                $results[] = json_decode(stream_get_contents($pipes[1]), true);
+                fclose($pipes[1]);
+                $errors = stream_get_contents($pipes[2]);
+                fclose($pipes[2]);
+                self::assertSame(0, proc_close($worker), $errors);
+            }
+            $workers = array();
+            $winners = array_values(array_filter($results, fn($result) => isset($result['taskIDs'])));
+            self::assertCount(1, $winners);
+            self::assertCount(1, array_filter($results, fn($result) => !empty($result['review'])));
+            $winner = $winners[0];
+            $after = $this->requirements->get($qualified['requirement_id']);
+            self::assertEquals($winner['taskIDs'][0], $after['task_id']);
+            self::assertEquals($qualified['revision'] + 1, $after['revision']);
+            self::assertSame($qualified['qualified_at'], $after['qualified_at']);
+            self::assertSame(array('edit','qualify','identify'), array_column($this->requirements->getHistory($after['requirement_id']), 'theField'));
+            self::assertSame($winner['saved'] ? 2 : 1, $this->countRows('task', '1=1'));
+            self::assertSame($winner['saved'] ? 2 : 1, $this->countRows('history', 'data_item_type=' . DATA_ITEM_TASK));
+        }
+        finally
+        {
+            $this->db->rollbackTransaction();
+            foreach ($workers as [$worker,$pipes])
+            {
+                foreach ($pipes as $pipe) if (is_resource($pipe)) fclose($pipe);
+                if (is_resource($worker)) proc_close($worker);
+            }
+            unlink($runner);
+        }
+    }
+
+    public function testOutstandingExplicitLinkAndDepartedContact(): void
+    {
+        $task = (new \Tasks())->add($this->followUpValues() + array('purpose'=>'general',
+            'dataItemType'=>DATA_ITEM_CONTACT, 'dataItemID'=>901));
+        [$qualified, $event] = $this->qualifyForFollowUp(array('contactID'=>'901','taskID'=>$task));
+        $this->levels['tasks.list'] = ACCESS_LEVEL_DISABLED;
+        $context = $this->requirements->followUpContext($event);
+        self::assertTrue($context['linked']);
+        self::assertEquals($task, $context['matches'][0]['taskID']);
+        self::assertFalse($this->requirements->confirmFollowUp($event, $this->followUpValues())['saved']);
+        $this->db->query('UPDATE contact SET left_company=1 WHERE contact_id=901');
+        self::assertSame(array('review'=>true), $this->requirements->confirmFollowUp($event, $this->followUpValues()));
+        self::assertEquals($task, $this->requirements->get($qualified['requirement_id'])['task_id']);
+    }
+
+    public function testContactRequirementChoicesAcrossParentsAndAuthorisedExactRow(): void
+    {
+        $tasks = new \Tasks();
+        $this->db->query("INSERT INTO contact (contact_id,company_id,company_department_id,first_name,last_name,left_company)
+            VALUES (902,901,-1,'Other','Contact',0)");
+        $companyTask = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_COMPANY, 'dataItemID'=>901));
+        $contactTask = $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_CONTACT, 'dataItemID'=>901));
+        $tasks->add($this->followUpValues() + array('purpose'=>'relationship_follow_up',
+            'dataItemType'=>DATA_ITEM_CONTACT, 'dataItemID'=>902));
+        $old = $tasks->add($this->followUpValues() + array('purpose'=>'general',
+            'dataItemType'=>DATA_ITEM_CONTACT, 'dataItemID'=>901));
+        $tasks->update($old, array('status'=>'completed'));
+        [$qualified, $event] = $this->qualifyForFollowUp(array('contactID'=>'901','taskID'=>$old));
+        $companyOrigin = \RequirementFollowUp::event($qualified, array('beforeRequirement'=>'100'));
+        self::assertFalse($companyOrigin['contactOrigin']);
+        self::assertSame(100, $companyOrigin['cursor']);
+        $context = $this->requirements->followUpContext($companyOrigin);
+        self::assertFalse($context['linked']);
+        self::assertEquals(array($companyTask, $contactTask), array_column($context['matches'],'taskID'));
+        self::assertEquals(DATA_ITEM_CONTACT, $context['parent']['type']);
+        $new = $this->requirements->confirmFollowUp($companyOrigin, $this->followUpValues());
+        self::assertTrue($new['retry']); // New work requires deliberate review of the existing choices.
+        self::assertEquals($old, $context['replacement']['taskID']);
+        $oldRecord = $tasks->get($old);
+        $oldHistory = (new \History())->getAll(DATA_ITEM_TASK, $old);
+        $companyRecord = $tasks->get($companyTask);
+        $companyHistory = (new \History())->getAll(DATA_ITEM_TASK, $companyTask);
+        $result = $this->requirements->confirmFollowUp($event, array(), $companyTask);
+        self::assertTrue($result['linked']);
+        self::assertEquals($oldRecord, $tasks->get($old));
+        self::assertEquals($oldHistory, (new \History())->getAll(DATA_ITEM_TASK, $old));
+        self::assertEquals($companyRecord, $tasks->get($companyTask));
+        self::assertEquals($companyHistory, (new \History())->getAll(DATA_ITEM_TASK, $companyTask));
+        self::assertEquals($companyTask, $this->requirements->get($qualified['requirement_id'])['task_id']);
+        for ($i = 0; $i < 26; $i++) $this->create(array('contactID'=>'901'));
+        self::assertNotContains($qualified['requirement_id'], array_column($this->requirements->forCompany(901,901),'requirement_id'));
+        $exact = $this->requirements->forCompany(901,901,null,0,$qualified['requirement_id']);
+        self::assertCount(1, $exact);
+        self::assertEquals($qualified['requirement_id'], $exact[0]['requirement_id']);
+        self::assertSame(array(), $this->requirements->forCompany(901,902,null,0,$qualified['requirement_id']));
+    }
+
     public function testCaptureQualificationRetryAndVoidingPreserveAudit(): void
     {
         $key = str_repeat('a',64);

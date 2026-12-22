@@ -11,7 +11,6 @@ try { $after = isset($_GET['beforeRequirement']) ? RecruitmentRequirements::id($
 catch (InvalidArgumentException $e) { $after = 0; }
 if ($job) $after = 0;
 $rows = $requirements->forCompany($company,$contact,$job,$after);
-if (!$rows && (!$canEdit || ($job && (!$canInstruct || $this->data['isSpeculative'])))) return;
 $more = count($rows) > 25;
 if ($more) array_pop($rows);
 $endpoint = Template::escapeAttr(CATSUtility::getIndexName().'?m=companies&a=requirement');
@@ -25,6 +24,17 @@ $selected = $_GET['selectedRequirement'] ?? '';
 $selectedRow = null;
 foreach ($rows as $candidate)
     if ((string)$candidate['requirement_id'] === $selected) $selectedRow = $candidate;
+// Locate the authorised exact row if the original page composition has changed.
+if (!$selectedRow && !$job && is_string($selected) && $selected !== '')
+{
+    try
+    {
+        $exact = $requirements->forCompany($company, $contact, null, 0, RecruitmentRequirements::id($selected));
+        if ($exact) { $selectedRow = $exact[0]; array_unshift($rows, $selectedRow); }
+    }
+    catch (Throwable $error) { }
+}
+if (!$rows && (!$canEdit || ($job && (!$canInstruct || $this->data['isSpeculative'])))) return;
 $canIdentify = $canEdit && !$job;
 $canDirect = $job && !$rows && !$this->data['isSpeculative'] && $canInstruct;
 $showIdentify = $canIdentify && $view === 'identify';
@@ -58,10 +68,11 @@ $creditName = static function ($name, $id) {
     if (!$id) return 'Unknown';
     return trim((string)$name) ?: 'User #'.(int)$id;
 };
-$hidden = static function ($row = null) use ($token,$company,$contact,$job) {
+$hidden = static function ($row = null) use ($token,$company,$contact,$job,$after) {
 ?>
 <input type="hidden" name="csrfToken" value="<?php echo $token; ?>">
 <input type="hidden" name="companyID" value="<?php echo (int) $company; ?>">
+<?php if ($after): ?><input type="hidden" name="beforeRequirement" value="<?php echo (int)$after; ?>"><?php endif; ?>
 <?php if ($contact): ?><input type="hidden" name="contactID" value="<?php echo (int) $contact; ?>"><?php endif; ?>
 <?php if ($job): ?><input type="hidden" name="returnJobID" value="<?php echo (int) $job; ?>"><?php endif; ?>
 <?php if ($row): ?>
@@ -82,7 +93,7 @@ $hidden = static function ($row = null) use ($token,$company,$contact,$job) {
     $selectedView = $selectedRow && $id == $selectedRow['requirement_id'] ? $view : '';
     $instructionDate = $row['instruction_date'] ?: $today;
 ?>
-<details class="border-bottom py-2" id="requirement-<?php echo $id; ?>"<?php if ($selectedView) echo ' open'; ?>>
+<details class="border-bottom py-2" tabindex="-1" id="requirement-<?php echo $id; ?>"<?php if ($selectedView) echo ' open'; ?>>
 <summary><?php echo Template::escapeHtml($row['brief']); ?> · <?php echo Template::escapeHtml(ucfirst($row['disposition'])); ?><?php if ($row['qualified_at']): ?> · Qualified<?php endif; ?></summary>
 <?php if ($row['identified_at']): ?>
 <p class="small mb-1">Identified <?php echo Template::escapeHtml(TaskPresentation::dateTime($row['identified_at'])); ?> by <?php echo Template::escapeHtml($creditName($row['originator_name'], $row['originator'])); ?></p>
@@ -99,8 +110,12 @@ $hidden = static function ($row = null) use ($token,$company,$contact,$job) {
 <?php endif; ?>
 <?php if ($followUp = $requirements->linkedTask($row, $linkedTasks)): ?>
 <p class="small mb-1">Follow-up <a href="<?php echo Template::escapeAttr(CATSUtility::getIndexName().'?m=tasks&a=show&taskID='.(int)$followUp['taskID']); ?>"><?php echo Template::escapeHtml($followUp['title']); ?></a>
-    · <?php echo Template::escapeHtml($followUp['assignedTo'] ? $creditName($assignees[$followUp['assignedTo']] ?? '', $followUp['assignedTo']) : 'Unassigned'); ?></p>
+    · <?php echo Template::escapeHtml($followUp['assignedTo'] ? $creditName($assignees[$followUp['assignedTo']] ?? '', $followUp['assignedTo']) : 'Unassigned'); ?> · <?php echo Template::escapeHtml(Tasks::getStatuses()[$followUp['status']] . ($followUp['dueDate'] ? ' · ' . TaskPresentation::date($followUp['dueDate']) : '')); ?></p>
 <?php endif; ?>
+<?php if (!$job && $selectedRow && $id == $selectedRow['requirement_id'] && isset($_GET['requirementOffer'])):
+    include_once(LEGACY_ROOT . '/lib/RequirementFollowUp.php');
+    include LEGACY_ROOT . '/modules/companies/RequirementFollowUp.tpl';
+endif; ?>
 <?php if ($activity = $requirements->linkedActivity($row)):
     $activityLabel = Template::escapeHtml($activity['typeDescription'].' · '.$activity['dateCreated']); ?>
 <p class="small mb-1">Originating Activity
