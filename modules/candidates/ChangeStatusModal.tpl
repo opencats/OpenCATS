@@ -146,6 +146,7 @@
     function CS_checkForm()
     {
         var statusSelect = document.getElementById('statusID');
+        if (!document.getElementById('submissionForm').value) return false;
         if (statusSelect.disabled)
         {
             alert('Form Error:\n    - You must select a job order.');
@@ -163,9 +164,11 @@
     $submissionForm = SubmissionFollowUp::sourceForm($this->candidateID,
         $this->isJobOrdersMode ? array($this->pipelineData) : $this->pipelineRS, $this->isJobOrdersMode);
     ?>
+    <input type="hidden" name="submissionForm" id="submissionForm" value="<?php echo Template::escapeAttr($submissionForm); ?>">
     <?php if ($submissionForm !== ''): ?>
-    <input type="hidden" name="submissionForm" value="<?php echo Template::escapeAttr($submissionForm); ?>">
-    <input type="hidden" name="csrfToken" value="<?php echo Template::escapeAttr($_SESSION['CATS']->getCSRFToken()); ?>">
+        <input type="hidden" name="csrfToken" value="<?php echo Template::escapeAttr($_SESSION['CATS']->getCSRFToken()); ?>">
+    <?php else: ?>
+        <div class="alert alert-warning py-2" role="alert">We could not prepare this status form. Reopen it before saving.</div>
     <?php endif; ?>
     <input type="hidden" id="candidateID" name="candidateID" value="<?php echo($this->candidateID); ?>">
     <input type="hidden" id="addActivityProvided" name="addActivityProvided" value="1">
@@ -182,7 +185,7 @@
 <?php if ($this->isJobOrdersMode): ?>
                 <span><?php $this->_($this->pipelineData['title']); ?></span> (<?php $this->_($this->pipelineData['companyName']); ?>)
 <?php else: ?>
-                <select id="regardingID" name="regardingID" class="form-select form-select-sm" onchange="CS_onRegardingChange();">
+                <select id="regardingID" name="regardingID" autofocus class="form-select form-select-sm" onchange="CS_onRegardingChange();">
                     <?php foreach ($this->pipelineRS as $pipelinesData): ?>
                         <option <?php if ($this->selectedJobOrderID == $pipelinesData['jobOrderID']): ?>selected="selected" <?php endif; ?>value="<?php $this->_($pipelinesData['jobOrderID']) ?>"><?php $this->_($pipelinesData['title']) ?> (<?php $this->_($pipelinesData['companyName']) ?>)</option>
                     <?php endforeach; ?>
@@ -196,7 +199,7 @@
                 <label id="statusIDLabel" for="statusID" class="form-label small mb-1">Status:</label>
             </div>
             <div class="col-12 col-sm">
-                <select id="statusID" name="statusID" class="form-select form-select-sm" onchange="CS_onStatusChange();"<?php if (!$this->isJobOrdersMode && $this->selectedJobOrderID == -1): ?> disabled<?php endif; ?>>
+                <select id="statusID" name="statusID"<?php if ($this->isJobOrdersMode) echo ' autofocus'; ?> class="form-select form-select-sm" onchange="CS_onStatusChange();"<?php if (!$this->isJobOrdersMode && $this->selectedJobOrderID == -1): ?> disabled<?php endif; ?>>
                     <?php foreach ($this->statusRS as $statusData): ?>
                         <option<?php if ($this->selectedStatusID == $statusData['statusID']): ?> selected="selected"<?php endif; ?> value="<?php $this->_($statusData['statusID']) ?>"><?php $this->_($statusData['status']) ?></option>
                     <?php endforeach; ?>
@@ -228,7 +231,7 @@
         </div>
     </div>
 
-    <button type="submit" class="btn btn-sm btn-primary" name="submit" id="submit" value="Save">Save</button>&nbsp;
+    <button type="submit" class="btn btn-sm btn-primary" name="submit" id="submit" value="Save"<?php if ($submissionForm === '') echo ' disabled'; ?>>Save</button>&nbsp;
 <?php if ($this->isJobOrdersMode): ?>
     <button type="button" class="btn btn-sm btn-outline-secondary" name="close" value="Cancel" onclick="parentGoToURL(<?php echo Template::escapeJsAttr(CATSUtility::getIndexName() . '?m=joborders&a=show&jobOrderID=' . $this->selectedJobOrderID); ?>);">Cancel</button>
 <?php else: ?>
@@ -273,6 +276,7 @@
     <?php endif; ?>
 
     <?php echo($this->notificationHTML); ?>
+    <?php if (!empty($this->vacanciesUncertain)): ?><p>Check the number of vacancies still open on the Job Order.</p><?php endif; ?>
     <?php if (!empty($this->sourceNotice)): ?><p><?php echo Template::escapeHtml($this->sourceNotice); ?></p><?php endif; ?>
 
     <?php if (!empty($this->submissionOffer)): ?>
@@ -286,7 +290,7 @@
             <?php include_once(LEGACY_ROOT . '/modules/tasks/TasksUI.php'); $users = TasksUI::getUserChoices(); ?>
             <?php foreach ($offer['matches'] as $task): ?>
                 <div class="border-bottom py-1 mb-1">
-                    <div><?php echo Template::escapeHtml($task['title']); ?></div>
+                    <div class="text-break"><?php echo Template::escapeHtml($task['title']); ?></div>
                     <div class="small"><?php echo Template::escapeHtml(($users[$task['assignedTo'] ?? ''] ?? ('User #' . $task['assignedTo'] . ' (inactive)')) . ' · ' .
                         ($task['dueDate'] ? TaskPresentation::date($task['dueDate']) : 'Undated') . ' · ' .
                         Tasks::getStatuses()[$task['status']]); ?></div>
@@ -316,5 +320,15 @@
 <?php endif; ?>
 
 </main>
+<script>
+document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    var dismiss = document.querySelector('button[name="dismiss"]');
+    if (dismiss) dismiss.click();
+    else if (document.getElementById('changeStatusForm')) parentHidePopWin();
+    else parentHidePopWinRefresh();
+    event.preventDefault();
+});
+</script>
     </body>
 </html>

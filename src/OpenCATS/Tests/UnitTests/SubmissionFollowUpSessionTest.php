@@ -15,7 +15,18 @@ class SubmissionFollowUpSessionTest extends TestCase
 define('LEGACY_ROOT', '.');
 require 'constants.php';
 require 'lib/Session.php';
+require 'lib/DatabaseConnection.php';
 require 'lib/SubmissionFollowUp.php';
+// The replay recovery read has no database in this isolated session fixture.
+$db = new class extends DatabaseConnection {
+    public $available = false;
+    public function __construct() {}
+    public function query($query, $ignoreErrors = false) { return $this->available; }
+    public function makeQueryInteger($value) { return (int) $value; }
+    public function getAllAssoc($query = null) { return array(array('candidateJobOrderID' => 9, 'oldStatusID' => 100)); }
+    public function getAssoc($query = null) { return array(); }
+};
+(new ReflectionProperty(DatabaseConnection::class, '_instance'))->setValue(null, $db);
 session_save_path($argv[1]);
 session_id($argv[2]);
 session_start();
@@ -35,9 +46,49 @@ if ($argv[4] === 'seed')
         str_repeat('a', 64) => $base + array('kind' => 'source', 'candidateID' => 7, 'jobMode' => false,
             'observations' => array(1 => array('rows' => array(1)), 2 => array('rows' => array(2)))),
         str_repeat('b', 64) => $base + array('kind' => 'source', 'candidateID' => 7, 'jobMode' => true,
-            'observations' => array(2 => array('rows' => array(2))))));
+            'observations' => array(2 => array('rows' => array(2)))),
+        str_repeat('c', 64) => array_replace($base, array('kind' => 'task', 'state' => 'consumed',
+            'event' => array('parentType' => DATA_ITEM_CANDIDATE, 'candidateID' => 7, 'jobOrderID' => 2),
+            'result' => array('saved' => true, 'taskIDs' => array(42))))));
     session_write_close();
     echo 'seeded';
+}
+elseif (in_array($argv[4], array('result', 'result-missing', 'result-wrong-parent'), true))
+{
+    require_once 'lib/Template.php';
+    require_once 'lib/CATSUtility.php';
+    $_GET['submissionResult'] = str_repeat($argv[4] === 'result-missing' ? 'd' : 'c', 64);
+    $submissionParentType = DATA_ITEM_CANDIDATE;
+    $submissionParentID = $argv[4] === 'result-wrong-parent' ? 8 : 7;
+    include 'modules/tasks/SubmissionResult.tpl';
+    session_write_close();
+}
+elseif (strpos($argv[4], 'failed-') === 0)
+{
+    $jobMode = str_ends_with($argv[4], '-job');
+    if (strpos($argv[4], 'failed-issue-') === 0)
+    {
+        $db->available = true;
+        $normalSession = $_SESSION['CATS'];
+        $failingSession = new class extends CATSSession {
+            public function __construct() {}
+            public function storeValueByName($name, $value) { throw new RuntimeException('Fixture issuance failure'); }
+        };
+        (new ReflectionProperty(CATSSession::class, '_userID'))->setValue($failingSession, 1);
+        (new ReflectionProperty(CATSSession::class, '_isLoggedIn'))->setValue($failingSession, true);
+        $_SESSION['CATS'] = $failingSession;
+    }
+    echo SubmissionFollowUp::sourceForm(7, array(array('jobOrderID' => 2, 'statusID' => 100)), $jobMode) === '' ? 'unprepared;' : 'unexpected;';
+    if (isset($normalSession)) $_SESSION['CATS'] = $normalSession;
+    try
+    {
+        SubmissionFollowUp::claimSource(array('submissionForm' => '', 'candidateID' => '7', 'regardingID' => '2', 'statusID' => '400'), $jobMode);
+        echo 'unexpected';
+    }
+    catch (RuntimeException $e) { echo $e->getMessage(); }
+    // Old custom forms without the marker remain on the native legacy path.
+    echo SubmissionFollowUp::claimSource(array(), $jobMode) === null ? ';legacy' : ';unexpected';
+    session_write_close();
 }
 elseif ($argv[4] === 'candidate' || $argv[4] === 'job')
 {
@@ -88,10 +139,22 @@ CODE;
             sort($outcomes);
             self::assertSame(array('claimed', 'winner'), $outcomes);
             self::assertSame('claimed', $read($start('claim')));
+            foreach (array('failed-candidate', 'failed-job', 'failed-issue-candidate', 'failed-issue-job') as $origin)
+                self::assertSame('unprepared;We could not prepare this status form. Reopen it before saving.;legacy', $read($start($origin)));
             foreach (array('candidate', 'job') as $origin)
             {
                 self::assertSame('{"rows":[2]}', $read($start($origin)));
                 self::assertStringContainsString('Review the current status', $read($start($origin)));
+            }
+            $receipt = $read($start('result'));
+            self::assertStringContainsString('Task saved.', $receipt);
+            self::assertStringContainsString('All Accessible Tasks', $receipt);
+            self::assertStringNotContainsString('taskID=42', $receipt);
+            foreach (array('result-missing', 'result-wrong-parent') as $mode)
+            {
+                $neutral = $read($start($mode));
+                self::assertStringNotContainsString('Task saved.', $neutral);
+                self::assertStringContainsString('Check the Tasks', $neutral);
             }
         }
         finally

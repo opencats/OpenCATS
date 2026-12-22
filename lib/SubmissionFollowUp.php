@@ -111,11 +111,12 @@ class SubmissionFollowUp
                 if (isset($observations[$job])) continue;
                 $observation = $pipelines->statusObservation($candidate, $job);
                 // A changed row since the form's read requires a fresh form at submission.
-                if (count($observation['rows']) === 1 &&
-                    (int) $observation['rows'][0]['oldStatusID'] !== (int) $row['statusID'])
+                if (!$observation['rows'] || (count($observation['rows']) === 1 &&
+                    (int) $observation['rows'][0]['oldStatusID'] !== (int) $row['statusID']))
                     $observation = array();
                 $observations[$job] = $observation;
             }
+            if (!array_filter($observations)) return '';
             return self::issue(array('kind' => 'source', 'candidateID' => (int) $candidate,
                 'jobMode' => (bool) $jobMode, 'observations' => $observations,
                 'return' => $jobMode ? self::pipelineReturn($_GET) : array()));
@@ -128,6 +129,8 @@ class SubmissionFollowUp
     {
         if (!array_key_exists('submissionForm', $input)) return null;
         $reference = $input['submissionForm'];
+        if (!is_string($reference) || $reference === '')
+            throw new RuntimeException('We could not prepare this status form. Reopen it before saving.');
         $session = self::session();
         if (!$session->isCSRFTokenValid($input['csrfToken'] ?? null) ||
             $session->getAccessLevel('pipelines.changeStatus') < ACCESS_LEVEL_EDIT)
@@ -145,30 +148,54 @@ class SubmissionFollowUp
         $claim = self::claim($reference, 'source', $binding);
         if (empty($claim['newClaim']))
         {
-            $saved = false;
-            try
-            {
-                $saved = !empty($claim['result']['recorded']) &&
-                    ($claim['binding'] ?? null) === $binding &&
-                    self::session()->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
-                    self::session()->getAccessLevel('joborders.show') >= ACCESS_LEVEL_READ &&
-                    CandidateAuthorization::canAccessCandidate($candidate);
-                if ($saved)
-                {
-                    $jobRecord = (new JobOrders())->get($job);
-                    $saved = $jobRecord && (!$jobRecord['isAdminHidden'] ||
-                        self::session()->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA);
-                }
-            }
-            catch (Throwable $error) { $saved = false; }
-            $message = $saved ? ((int) $binding['statusID'] === PIPELINE_STATUS_SUBMITTED ? 'Submission already recorded.' : 'This status change was already recorded.') . ' Review the current status and Tasks on the record.' :
-                'We could not confirm this status change. Review the current status before continuing.';
+            $status = self::currentStatus($candidate, $job);
+            $result = ($claim['binding'] ?? null) === $binding ? ($claim['result'] ?? array()) : array();
+            if (!empty($result['recorded']) && $status !== null)
+                $message = $binding['statusID'] === PIPELINE_STATUS_SUBMITTED ? 'Submission already recorded.' : 'This status change was already recorded.';
+            elseif (!empty($result['stale']))
+                $message = 'Your change wasn’t saved.';
+            elseif (array_key_exists('recorded', $result) && !$result['recorded'])
+                $message = 'No new status change was recorded.';
+            else
+                $message = 'We could not confirm whether your change was saved.';
+            $message .= self::currentStatusAdvice($status);
             throw new RuntimeException($message);
         }
         if (self::session()->getAccessLevel('pipelines.changeStatus') < ACCESS_LEVEL_EDIT ||
             !self::session()->isCSRFTokenValid($input['csrfToken'] ?? null))
             throw new RuntimeException('Please reopen the candidate status form.');
         return array('reference' => $reference, 'expected' => $entry['observations'][$job], 'return' => $entry['return'] ?? array());
+    }
+
+    /** A current status is useful for recovery only on a readable, unambiguous pair. */
+    public static function currentStatus($candidate, $job)
+    {
+        try
+        {
+            $session = $_SESSION['CATS'] ?? null;
+            if (!$session || !$session->isLoggedIn() || $session->getUserID() <= 0 ||
+                $session->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+                $session->getAccessLevel('joborders.show') < ACCESS_LEVEL_READ)
+                return null;
+            $pipelines = new Pipelines();
+            $observation = $pipelines->statusObservation($candidate, $job);
+            if (count($observation['rows']) !== 1) return null;
+            $row = $observation['rows'][0];
+            if (!$pipelines->canAccess($row['candidateJobOrderID']) || !CandidateAuthorization::canAccessCandidate($candidate)) return null;
+            $jobRecord = (new JobOrders())->get($job);
+            if (!$jobRecord || ($jobRecord['isAdminHidden'] && $session->getAccessLevel('joborders.hidden') < ACCESS_LEVEL_SA)) return null;
+            $record = $pipelines->get($candidate, $job);
+            if (!$record || $record['candidateJobOrderID'] != $row['candidateJobOrderID'] ||
+                $record['statusID'] != $row['oldStatusID'] || empty($record['status'])) return null;
+            return $record['status'];
+        }
+        catch (Throwable $error) { return null; }
+    }
+
+    public static function currentStatusAdvice($status)
+    {
+        return $status !== null ? ' The candidate is now at ' . $status . '.' :
+            ' Review the current status before continuing.';
     }
 
     /** Native completion window for uncertain or repeated status requests. */

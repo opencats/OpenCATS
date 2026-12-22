@@ -3511,6 +3511,7 @@ class CandidatesUI extends UserInterface
         $activityNote = '';
         $activityTypeDescription = '';
         $activityUncertain = false;
+        $vacanciesUncertain = false;
         $sourceNotice = '';
         $submissionOffer = '';
         $complete = true;
@@ -3578,6 +3579,15 @@ class CandidatesUI extends UserInterface
         /* Bail out if we got an empty result set. */
         if (empty($data))
         {
+            if ($submissionClaim !== null)
+            {
+                include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+                try { SubmissionFollowUp::finish($submissionClaim['reference'], 'source', array('recorded' => false, 'stale' => true)); }
+                catch (Throwable $error) { /* The persisted claim still prevents a repeated write. */ }
+                SubmissionFollowUp::showSourceReview('Your change wasn’t saved.' .
+                    SubmissionFollowUp::currentStatusAdvice(SubmissionFollowUp::currentStatus($candidateID, $regardingID)), $isJobOrdersMode);
+                return;
+            }
             $this->fatalModal(
                 'The specified pipeline entry could not be found.',
                 $moduleDirectory
@@ -3639,20 +3649,24 @@ class CandidatesUI extends UserInterface
             catch (Throwable $error)
             {
                 include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
-                SubmissionFollowUp::showSourceReview('We could not confirm this status change. Review the current candidate status before continuing.', $isJobOrdersMode);
+                SubmissionFollowUp::showSourceReview('We could not confirm whether your change was saved.' .
+                    SubmissionFollowUp::currentStatusAdvice(SubmissionFollowUp::currentStatus($candidateID, $regardingID)), $isJobOrdersMode);
                 return;
             }
             $statusChanged = !empty($transition['changed']);
-            if (!$statusChanged)
-            {
-                $notificationHTML = '';
-                if (!empty($transition['stale']) || !empty($transition['missing']))
-                    $sourceNotice = 'The candidate status has changed. Review the current status before continuing.';
-            }
+            $stale = !empty($transition['stale']) || !empty($transition['missing']);
+            if (!$statusChanged) $notificationHTML = '';
             if ($submissionClaim !== null)
             {
-                try { SubmissionFollowUp::finish($submissionClaim['reference'], 'source', array('recorded' => $statusChanged)); }
+                try { SubmissionFollowUp::finish($submissionClaim['reference'], 'source', array('recorded' => $statusChanged, 'stale' => $stale)); }
                 catch (Throwable $error) { $complete = false; }
+            }
+            if ($stale)
+            {
+                include_once(LEGACY_ROOT . '/lib/SubmissionFollowUp.php');
+                SubmissionFollowUp::showSourceReview('Your change wasn’t saved.' .
+                    SubmissionFollowUp::currentStatusAdvice(SubmissionFollowUp::currentStatus($candidateID, $regardingID)), $isJobOrdersMode);
+                return;
             }
             if ($statusChanged)
             {
@@ -3666,36 +3680,30 @@ class CandidatesUI extends UserInterface
                     elseif ($sent === 'unknown') $notificationHTML = '<p>We could not confirm the candidate notification.</p>';
                     $complete = $complete && $sent === 'sent';
                 }
-                $activityAttempted = false;
+                // Vacancy adjustment and Activity each have their own outcome.
+                $vacancyDelta = 0;
+                if ($statusID == PIPELINE_STATUS_PLACED && is_numeric($data['openingsAvailable']) && $data['openingsAvailable'] > 0)
+                    $vacancyDelta = -1;
+                elseif ($statusID != PIPELINE_STATUS_PLACED && $oldStatusID == PIPELINE_STATUS_PLACED)
+                    $vacancyDelta = 1;
+                if ($vacancyDelta !== 0)
+                {
+                    try
+                    {
+                        $jobOrders = new JobOrders();
+                        $vacanciesUncertain = !$jobOrders->updateOpeningsAvailable($regardingID, $data['openingsAvailable'] + $vacancyDelta);
+                    }
+                    catch (Throwable $error) { $vacanciesUncertain = true; }
+                    if ($vacanciesUncertain) $complete = false;
+                }
+
+                // Preserve the native optional Activity even if the vacancy adjustment failed.
+                $addActivity = !isset($_POST['addActivityProvided']) || $this->isChecked('addActivity', $_POST);
                 try
                 {
-                    /* If status = placed, and open positions > 0, reduce number of open positions by one. */
-                    if ($statusID == PIPELINE_STATUS_PLACED && is_numeric($data['openingsAvailable']) && $data['openingsAvailable'] > 0)
-                    {
-                        $jobOrders = new JobOrders();
-                        if (!$jobOrders->updateOpeningsAvailable($regardingID, $data['openingsAvailable'] - 1)) $complete = false;
-                    }
-
-                    /* If status is changed from placed to something else, increase number of open positions by one. */
-                    if ($statusID != PIPELINE_STATUS_PLACED && $oldStatusID == PIPELINE_STATUS_PLACED)
-                    {
-                        $jobOrders = new JobOrders();
-                        if (!$jobOrders->updateOpeningsAvailable($regardingID, $data['openingsAvailable'] + 1)) $complete = false;
-                    }
-                    /* addActivity defaults to enabled for compatibility with legacy callers. */
-                    if (isset($_POST['addActivityProvided']))
-                    {
-                        $addActivity = $this->isChecked('addActivity', $_POST);
-                    }
-                    else
-                    {
-                        $addActivity = true;
-                    }
-
                     if ($addActivity)
                     {
                         /* Log status changes as activities in the dedicated status flow. */
-                        $activityAttempted = true;
                         $activityEntries = new ActivityEntries();
                         $activityNote = sprintf('Status change: %s', $newStatusDescription);
                         $activityID = $activityEntries->add(
@@ -3715,14 +3723,13 @@ class CandidatesUI extends UserInterface
                 catch (Throwable $error)
                 {
                     $complete = false;
-                    if ($activityAttempted) $activityUncertain = true;
-                    $sourceNotice = 'The status was recorded. Review the record to check any other changes.';
+                    $activityUncertain = $addActivity;
                 }
             }
         }
 
         $changesMade = $statusChanged;
-        if ($statusChanged && !$complete && $sourceNotice === '' && !$activityUncertain && !$notificationRequested)
+        if ($statusChanged && !$complete && $sourceNotice === '' && !$activityUncertain && !$notificationRequested && !$vacanciesUncertain)
             $sourceNotice = 'The status was recorded. Review the record to check any other changes.';
 
         if (!eval(Hooks::get('CANDIDATE_ON_ADD_ACTIVITY_CHANGE_STATUS_POST'))) return;
@@ -3736,6 +3743,7 @@ class CandidatesUI extends UserInterface
         $this->_template->assign('submissionOffer', $submissionOffer);
         $this->_template->assign('sourceNotice', $sourceNotice);
         $this->_template->assign('activityUncertain', $activityUncertain);
+        $this->_template->assign('vacanciesUncertain', $vacanciesUncertain);
 
         $this->_template->assign('candidateID', $candidateID);
         $this->_template->assign('regardingID', $regardingID);

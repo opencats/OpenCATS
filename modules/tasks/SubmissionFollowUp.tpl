@@ -17,7 +17,6 @@
     </div>
 <?php endforeach; ?>
 <div class="d-flex flex-wrap gap-2">
-<a class="btn btn-primary" href="<?php echo Template::escapeAttr($this->submissionBack); ?>">Back to record</a>
 <?php if ($_SESSION['CATS']->getAccessLevel('tasks.list') >= ACCESS_LEVEL_READ): ?>
 <a class="btn btn-outline-secondary" href="<?php echo Template::escapeAttr(CATSUtility::getIndexName() . '?m=tasks&assignedTo=all'); ?>">All Accessible Tasks</a>
 <?php endif; ?>

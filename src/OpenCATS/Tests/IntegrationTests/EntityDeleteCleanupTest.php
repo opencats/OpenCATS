@@ -6,6 +6,8 @@ use DatabaseConnection;
 
 class EntityDeleteCleanupTest extends DatabaseTestCase
 {
+    private bool $startedSession = false;
+
     private function countRows(DatabaseConnection $db, $sql)
     {
         $row = $db->getColumn($sql, 0, 0);
@@ -19,7 +21,7 @@ class EntityDeleteCleanupTest extends DatabaseTestCase
 
         if (session_status() !== PHP_SESSION_ACTIVE)
         {
-            @session_start();
+            $this->startedSession = @session_start();
         }
 
         $_SESSION['CATS'] = new class {
@@ -66,6 +68,11 @@ class EntityDeleteCleanupTest extends DatabaseTestCase
         /* The anonymous class stored in setUp() cannot be serialized when PHP
          * writes session data at shutdown, so it must not outlive the test. */
         unset($_SESSION['CATS']);
+        if ($this->startedSession)
+        {
+            session_write_close();
+            $this->startedSession = false;
+        }
 
         parent::tearDown();
     }

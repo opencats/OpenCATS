@@ -325,7 +325,7 @@ if (!eval(Hooks::get('JO_AJAX_GET_PIPELINE'))) return;
                         </a>
                     <?php endif; ?>
                     <?php if ($_SESSION['CATS']->getAccessLevel('pipelines.changeStatus') >= ACCESS_LEVEL_EDIT): ?>
-                        <a href="#" onclick="showPopWin(<?php echo Template::escapeJsAttr($indexFile . '?m=joborders&a=changeStatus&jobOrderID=' . $jobOrderID . '&candidateID=' . $pipelinesData['candidateID'] . '&' . http_build_query(array('pipelinePage' => $page, 'pipelineLimit' => $entriesPerPage, 'pipelineSort' => $sortBy, 'pipelineDirection' => $sortDirection))); ?>, 600, 430, null); return false;">
+                        <a href="#" onclick="showPopWin(<?php echo Template::escapeJsAttr($indexFile . '?m=joborders&a=changeStatus&jobOrderID=' . $jobOrderID . '&candidateID=' . $pipelinesData['candidateID'] . '&' . http_build_query(array('pipelinePage' => $page, 'pipelineLimit' => $entriesPerPage, 'pipelineSort' => $sortBy, 'pipelineDirection' => $sortDirection))); ?>, 600, 430, null, true); return false;">
                             <img src="images/actions/edit.gif" width="16" height="16" class="absmiddle" alt="" style="border: none;"  title="Change Status" />
                         </a>
                     <?php endif; ?>

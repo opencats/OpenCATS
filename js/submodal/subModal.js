@@ -80,6 +80,8 @@ var gPopFrameIFrame = null;
 var gPopFrameDiv = null;
 var gReturnFunc;
 var gPopupIsShown = false;
+var gPopupRequestedSize = null;
+var gPopupLauncher = null;
 var gHideSelects = false;
 var gTabIndexes = new Array();
 
@@ -119,9 +121,9 @@ function initPopUp()
  * @argument url - url to display
  * @argument returnFunc - function to call when returning true from the window.
  */
-function showPopWin(url, width, height, returnFunc)
+function showPopWin(url, width, height, returnFunc, fitViewport)
 {
-    _showPopWin(null, url, width, height, returnFunc);
+    _showPopWin(null, url, width, height, returnFunc, fitViewport);
 }
 
 function showPopWinHTML(html, width, height, returnFunc)
@@ -129,8 +131,10 @@ function showPopWinHTML(html, width, height, returnFunc)
     _showPopWin(html, '', width, height, returnFunc);
 }
 
-function _showPopWin(html, url, width, height, returnFunc)
+function _showPopWin(html, url, width, height, returnFunc, fitViewport)
 {
+    gPopupRequestedSize = fitViewport ? {width: width, height: height} : null;
+    gPopupLauncher = fitViewport ? document.activeElement : null;
     gPopupIsShown = true;
     disableTabIndexes();
     gPopupMask.style.display = 'block';
@@ -138,16 +142,20 @@ function _showPopWin(html, url, width, height, returnFunc)
     // calculate where to place the window on screen
     centerPopWin(width, height);
 
-    var titleBarHeight = parseInt(document.getElementById('popupTitleBar').offsetHeight, 10);
+    if (!gPopupRequestedSize)
+    {
+        var titleBarHeight = parseInt(document.getElementById('popupTitleBar').offsetHeight, 10);
 
-    gPopupContainer.style.width = width + 'px';
-    gPopupContainer.style.height = (height+titleBarHeight) + 'px';
-    // need to set the width of the iframe to the title bar width because of the dropshadow
-    // some oddness was occuring and causing the frame to poke outside the border in IE6
-    gPopFrameIFrame.style.width = parseInt(document.getElementById('popupTitleBar').offsetWidth, 10) + 'px';
-    gPopFrameIFrame.style.height = (height) + 'px';
-    gPopFrameDiv.style.width = parseInt(document.getElementById('popupTitleBar').offsetWidth, 10) + 'px';
-    gPopFrameDiv.style.height = (height) + 'px';
+        gPopupContainer.style.width = width + 'px';
+        gPopupContainer.style.height = (height+titleBarHeight) + 'px';
+        // need to set the width of the iframe to the title bar width because of the dropshadow
+        // some oddness was occuring and causing the frame to poke outside the border in IE6
+        gPopFrameIFrame.style.width = parseInt(document.getElementById('popupTitleBar').offsetWidth, 10) + 'px';
+        gPopFrameIFrame.style.height = (height) + 'px';
+        gPopFrameDiv.style.width = parseInt(document.getElementById('popupTitleBar').offsetWidth, 10) + 'px';
+        gPopFrameDiv.style.height = (height) + 'px';
+
+    }
 
     setPopTitle('');
 
@@ -179,6 +187,7 @@ function _showPopWin(html, url, width, height, returnFunc)
 function setPopTitle(title)
 {
     document.getElementById('popupTitle').innerHTML = title;
+    if (gPopupRequestedSize) centerPopWin();
 }
 
 //
@@ -199,6 +208,19 @@ function centerPopWin(width, height)
 
         var fullHeight = getViewportHeight();
         var fullWidth = getViewportWidth();
+
+        if (gPopupRequestedSize)
+        {
+            // Keep the native iframe scrollable and fit the status window on resize.
+            width = Math.min(gPopupRequestedSize.width, Math.max(1, fullWidth - 16));
+            gPopupContainer.style.width = width + 'px';
+            var fittedTitleHeight = document.getElementById('popupTitleBar').offsetHeight;
+            height = Math.min(gPopupRequestedSize.height, Math.max(1, fullHeight - fittedTitleHeight - 16));
+            gPopupContainer.style.height = (height + fittedTitleHeight) + 'px';
+            var frameWidth = document.getElementById('popupTitleBar').offsetWidth;
+            gPopFrameIFrame.style.width = gPopFrameDiv.style.width = frameWidth + 'px';
+            gPopFrameIFrame.style.height = gPopFrameDiv.style.height = height + 'px';
+        }
 
         var theBody = document.documentElement;
 
@@ -236,7 +258,10 @@ function centerPopWin(width, height)
 function hidePopWin(callReturnFunc)
 {
     gPopupIsShown = false;
+    gPopupRequestedSize = null;
     restoreTabIndexes();
+    var launcher = gPopupLauncher;
+    gPopupLauncher = null;
 
     if (gPopupMask == null)
     {
@@ -251,6 +276,7 @@ function hidePopWin(callReturnFunc)
     }
 
     gPopFrameIFrame.src = 'js/submodal/loading.html';
+    if (launcher && document.contains(launcher)) launcher.focus();
 
     // display all select boxes
     if (gHideSelects == true)
