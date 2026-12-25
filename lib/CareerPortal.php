@@ -358,11 +358,11 @@ class CareerPortalSettings
             "DELETE FROM
                 settings
             WHERE
-                settings.setting = '%s'
+                settings.setting = %s
             AND
                 settings.settings_type = %s",
-            SETTINGS_CAREER_PORTAL,
-            $this->_db->makeQueryString($setting)
+            $this->_db->makeQueryString($setting),
+            SETTINGS_CAREER_PORTAL
         );
         $this->_db->query($sql);
 
