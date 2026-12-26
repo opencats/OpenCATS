@@ -853,6 +853,51 @@ class JobOrders
             return false;
         }
     }
+
+    /**
+     * Returns job order data for export.
+     *
+     * @param array job order IDs to export, or an empty array for all records
+     * @return array job order data
+     */
+    public function getExport($IDs)
+    {
+        $criterion = '';
+        if (count($IDs) != 0)
+        {
+            $criterion = 'AND joborder.joborder_id IN ('
+                . implode(',', array_map(array($this->_db, 'makeQueryInteger'), $IDs)) . ')';
+        }
+
+        if ($_SESSION['CATS']->getAccessLevel('joborders.hidden') < ACCESS_LEVEL_SA)
+        {
+            $criterion .= ' AND (joborder.is_admin_hidden <> 1 OR joborder.is_admin_hidden IS NULL)';
+        }
+
+        $sql = sprintf(
+            "SELECT
+                joborder.joborder_id AS jobOrderID,
+                joborder.client_job_id AS jobID,
+                joborder.title AS title,
+                company.name AS companyName,
+                joborder.type AS type,
+                joborder.status AS status,
+                joborder.city AS city,
+                joborder.state AS state
+            FROM
+                joborder
+            LEFT JOIN company
+                ON joborder.company_id = company.company_id
+            WHERE
+                1=1
+                %s
+            ORDER BY
+                joborder.title ASC",
+            $criterion
+        );
+
+        return $this->_db->getAllAssoc($sql);
+    }
 }
 
 

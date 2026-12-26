@@ -728,6 +728,43 @@ class Companies
 
         return $rs['companyID'];
     }
+
+    /**
+     * Returns company data for export.
+     *
+     * @param array company IDs to export, or an empty array for all records
+     * @return array company data
+     */
+    public function getExport($IDs)
+    {
+        $criterion = '';
+        if (count($IDs) != 0)
+        {
+            $criterion = 'AND company.company_id IN ('
+                . implode(',', array_map(array($this->_db, 'makeQueryInteger'), $IDs)) . ')';
+        }
+
+        $sql = sprintf(
+            "SELECT
+                company.company_id AS companyID,
+                company.name AS name,
+                company.phone1 AS phone1,
+                company.city AS city,
+                company.state AS state,
+                company.url AS url,
+                company.key_technologies AS keyTechnologies
+            FROM
+                company
+            WHERE
+                1=1
+                %s
+            ORDER BY
+                company.name ASC",
+            $criterion
+        );
+
+        return $this->_db->getAllAssoc($sql);
+    }
 }
 
 

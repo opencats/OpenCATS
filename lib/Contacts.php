@@ -875,6 +875,47 @@ class Contacts
 
         return $rs['departmentID'];
     }
+
+    /**
+     * Returns contact data for export.
+     *
+     * @param array contact IDs to export, or an empty array for all records
+     * @return array contact data
+     */
+    public function getExport($IDs)
+    {
+        $criterion = '';
+        if (count($IDs) != 0)
+        {
+            $criterion = 'AND contact.contact_id IN ('
+                . implode(',', array_map(array($this->_db, 'makeQueryInteger'), $IDs)) . ')';
+        }
+
+        $sql = sprintf(
+            "SELECT
+                contact.contact_id AS contactID,
+                contact.last_name AS lastName,
+                contact.first_name AS firstName,
+                contact.title AS title,
+                company.name AS companyName,
+                contact.phone_work AS phoneWork,
+                contact.phone_cell AS phoneCell,
+                contact.email1 AS email1
+            FROM
+                contact
+            LEFT JOIN company
+                ON contact.company_id = company.company_id
+            WHERE
+                1=1
+                %s
+            ORDER BY
+                contact.last_name ASC,
+                contact.first_name ASC",
+            $criterion
+        );
+
+        return $this->_db->getAllAssoc($sql);
+    }
 }
 
 

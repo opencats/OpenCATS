@@ -116,7 +116,19 @@ class Export
             case DATA_ITEM_CANDIDATE:
                 $dataItem = new Candidates();
                 break;
-                
+
+            case DATA_ITEM_COMPANY:
+                $dataItem = new Companies();
+                break;
+
+            case DATA_ITEM_CONTACT:
+                $dataItem = new Contacts();
+                break;
+
+            case DATA_ITEM_JOBORDER:
+                $dataItem = new JobOrders();
+                break;
+
             default:
                 return false;
                 break;
