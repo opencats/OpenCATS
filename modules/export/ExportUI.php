@@ -66,6 +66,14 @@ class ExportUI extends UserInterface
 
         $dataItemType = $_GET['dataItemType'];
 
+        $exportableTypes = array(
+            DATA_ITEM_CANDIDATE, DATA_ITEM_COMPANY, DATA_ITEM_CONTACT, DATA_ITEM_JOBORDER
+        );
+        if (!in_array($dataItemType, $exportableTypes))
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Unsupported data item type.');
+        }
+
         /* Are we in "Only Selected" mode? */
         if ($this->isChecked('onlySelected', $_GET))
         {

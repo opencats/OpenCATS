@@ -58,6 +58,13 @@ class ExportAuthorizationTest extends AuthorizationTestCase
         self::assertSame("Name,Notes\r\n\"Person, \"\"Example\"\"\",\"Line one\nLine two\"\r\n", $csv);
     }
 
+    public function testUnsupportedDataItemTypeIsRejected(): void
+    {
+        $this->accessLevel = ACCESS_LEVEL_SA;
+        $_GET = array('a' => 'export', 'dataItemType' => DATA_ITEM_LIST);
+        $this->assertCommonError(COMMONERROR_BADFIELDS, fn() => $this->ui(ExportUI::class)->handleRequest());
+    }
+
     public function testAdministratorCanDispatchDataGridExport(): void
     {
         $this->accessLevel = ACCESS_LEVEL_SA;
