@@ -273,7 +273,17 @@ class CommonErrors
             addslashes($_SERVER['QUERY_STRING']), addslashes(self::getBacktrace())
         );
 
-        $rs = $db->query($sql);
+        try
+        {
+            $rs = $db->query($sql);
+        }
+        catch (mysqli_sql_exception $e)
+        {
+            /* A logging failure must not hide the error being reported. */
+            error_log('Unable to log exception: ' . $e->getMessage());
+            return false;
+        }
+
         if ($rs) return true;
         else return false;
     }
