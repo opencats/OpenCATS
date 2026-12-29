@@ -54,7 +54,7 @@ final class QuestionnaireMailerSpy
 {
     public static int $calls = 0;
 
-    public function sendToOne(...$args): void
+    public function sendToOne(): void
     {
         ++self::$calls;
     }
