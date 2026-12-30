@@ -202,3 +202,46 @@ suite with `php vendor/bin/phpunit --testsuite UnitTests`.
   candidate/contact parent, including visibility of referenced job titles.
 - Review other object attachment endpoints for parent binding, and review whether
   the pre-existing career-portal exception for tag administration is intended.
+
+## Master security hardening closeout
+
+The independent review approved the master hardening changes with non-blocking
+recommendations. The maintainer accepted the review, subsequent corrections
+and full regression results.
+
+- **S01–S02.** Candidate creation restricts résumé claims to eligible
+  unassigned attachments. Candidate merges enforce record visibility, escape
+  displayed values and scope related record updates to the candidate type.
+- **S03–S05.** Pipeline changes and modals check both parent records. Activity
+  reassociation checks the referenced job order and preserves a readable
+  historical association until the user changes it.
+- **S06–S08.** Direct lookups enforce the relevant module read permissions.
+  Postcode responses encode XML text. Attachment downloads check the owning
+  record and retain the separate backup restrictions.
+- **S10.** CRM pages and protected AJAX share current-account revalidation.
+  The HTTP maintenance guard now uses that check and retains administrator,
+  install lock, POST and CSRF requirements. Twelve maintenance scenarios verify
+  both HTTP entry points, denied access and the existing CLI behaviour.
+
+The Calendar account-switch failure reproduced on both the baseline and
+hardened builds in matched PHP 8.5.12 runs. Request traces established a
+pre-existing Selenium synchronisation issue during logout. Both scenarios
+now wait for the logout redirect and confirm the read-only role. The existing
+assertions remain in place.
+
+| Complete regression suite | PHP 8.4.27 | PHP 8.5.12 |
+| --- | ---: | ---: |
+| PHPUnit unit | 346 passed | 346 passed |
+| PHPUnit integration | 35 passed | 35 passed |
+| Behat default | 193 passed | 193 passed |
+| Behat security | 1,437 passed | 1,437 passed |
+| Total | 2,011 passed | 2,011 passed |
+
+The full runs used isolated MariaDB 10.7.8 databases and the project's browser
+test infrastructure. The Behat security count includes the 12 maintenance
+scenarios.
+
+Career portal authentication (S09) remains deferred. The independent review
+also recorded three non-blocking follow-ups. Improve the message for a
+concurrent résumé claim, add browser coverage for restricted recruiter roles,
+and clarify administrator duplicate search visibility.
