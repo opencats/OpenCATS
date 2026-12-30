@@ -67,7 +67,7 @@
                     </p>
                     <p id="editareacommand<?php echo($index); ?>" style="display:none;">
                         <?php if($setting != 'CSS'): ?>
-                            <input type="button" value="Insert Site Name" onclick="insertAtCursor(insertAtCursor(document.getElementById('edittext<?php echo($index); ?>'), &quot;<siteName>&quot;);" class="btn btn-sm btn-outline-secondary">
+                            <input type="button" value="Insert Site Name" onclick="insertAtCursor(document.getElementById('edittext<?php echo($index); ?>'), &quot;<siteName>&quot;);" class="btn btn-sm btn-outline-secondary">
                             &nbsp;&nbsp;&nbsp;
                         <?php endif; ?>
                         <?php if($setting == 'Header'): ?>
