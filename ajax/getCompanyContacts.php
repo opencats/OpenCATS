@@ -16,6 +16,13 @@ include_once(LEGACY_ROOT . '/lib/Companies.php');
 
 $interface = new SecureAJAXInterface();
 
+if ($_SESSION['CATS']->getAccessLevel('companies.show') < ACCESS_LEVEL_READ ||
+    $_SESSION['CATS']->getAccessLevel('contacts.show') < ACCESS_LEVEL_READ)
+{
+    $interface->outputXMLErrorPage(-1, ERROR_NO_PERMISSION);
+    die();
+}
+
 if (!$interface->isRequiredIDValid('companyID', false))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid company ID.');

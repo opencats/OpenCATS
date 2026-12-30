@@ -188,7 +188,7 @@ class SecureAJAXInterface extends AJAXInterface
         }
 
         /* Validate the session. */
-        if (!$this->isSessionLoggedIn())
+        if (!$this->isSessionLoggedIn() || !$_SESSION['CATS']->refreshAccountAccess())
         {
             $this->outputXMLErrorPage(
                 -1, 'You are not logged in. Please log out and log back in.'

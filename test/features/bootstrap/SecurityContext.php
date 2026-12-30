@@ -1,5 +1,6 @@
 <?php
 
+include_once("./config.php");
 include_once("./lib/DatabaseConnection.php");
 include_once("./constants.php");
 
@@ -20,6 +21,7 @@ define('ADMIN_ID', 1);
 class SecurityContext extends MinkContext implements Context, SnippetAcceptingContext
 {
     use \OpenCATS\Tests\Behat\NavigationSteps;
+    use MaintenanceAccessSteps;
 
     private $result;
     private $accessLevel;
@@ -128,6 +130,11 @@ class SecurityContext extends MinkContext implements Context, SnippetAcceptingCo
                 throw new PendingException();
         }
 
+        $this->loginSecurityUser($username, $password);
+    }
+
+    private function loginSecurityUser($username, $password)
+    {
         $this->logoutIfPossible();
         $this->visitPath('/index.php?m=login');
         $this->fillField('username', $username);

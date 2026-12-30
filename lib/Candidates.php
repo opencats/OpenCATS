@@ -1310,9 +1310,11 @@ class Candidates
             SET
             data_item_id = %s
             WHERE
-            data_item_id = %s",
+            data_item_id = %s
+            AND data_item_type = %s",
             $this->_db->makeQueryInteger($oldCandidateID),
-                       $this->_db->makeQueryInteger($newCandidateID)
+            $this->_db->makeQueryInteger($newCandidateID),
+            DATA_ITEM_CANDIDATE
         );
 
         $this->_db->query($sql);
@@ -1323,9 +1325,11 @@ class Candidates
             SET
             data_item_id = %s
             WHERE
-            data_item_id = %s",
+            data_item_id = %s
+            AND data_item_type = %s",
             $this->_db->makeQueryInteger($oldCandidateID),
-                       $this->_db->makeQueryInteger($newCandidateID)
+            $this->_db->makeQueryInteger($newCandidateID),
+            DATA_ITEM_CANDIDATE
         );
 
         $this->_db->query($sql);
@@ -1336,9 +1340,11 @@ class Candidates
             SET
             data_item_id = %s
             WHERE
-            data_item_id = %s",
+            data_item_id = %s
+            AND data_item_type = %s",
             $this->_db->makeQueryInteger($oldCandidateID),
-                       $this->_db->makeQueryInteger($newCandidateID)
+            $this->_db->makeQueryInteger($newCandidateID),
+            DATA_ITEM_CANDIDATE
         );
 
         $this->_db->query($sql);
@@ -1615,7 +1621,7 @@ class Candidates
                 $listIDs .= $row['listID'];
                 $listIDs .= ", ";
             }
-            $listIDs = substr($listIDs, 0, strlen($lists) - 2);
+            $listIDs = substr($listIDs, 0, strlen($listIDs) - 2);
         } else {
             $listIDs = "0";
         }
@@ -1629,9 +1635,10 @@ class Candidates
             WHERE
                 data_item_id = %s
             AND
-                saved_list_id NOT IN(%s)",
+                data_item_type = %s AND saved_list_id NOT IN(%s)",
             $this->_db->makeQueryInteger($oldCandidateID),
             $this->_db->makeQueryInteger($newCandidateID),
+            DATA_ITEM_CANDIDATE,
             $listIDs
         );
 

@@ -32,6 +32,7 @@ abstract class AuthorizationTestCase extends TestCase
         );
         $this->session->method('getUserID')->willReturn(10);
         $this->session->method('hasUserCategory')->willReturn(false);
+        $this->session->method('refreshAccountAccess')->willReturnCallback(fn() => $this->loggedIn);
         $this->session->method('isLoggedIn')->willReturnCallback(fn() => $this->loggedIn);
         $this->session->method('isDemo')->willReturnCallback(function () {
             // CommonErrors terminates PHP after rendering. Stop at that boundary,

@@ -178,7 +178,7 @@ class ActivityDataGrid extends DataGrid
                 joborder.is_hot AS jobIsHot,
                 company.is_hot AS companyIsHot,
                 company.company_id AS companyID,
-                activity.joborder_id AS jobOrderID,
+                joborder.joborder_id AS jobOrderID,
                 activity.notes AS notes,
                 activity_type.short_description AS typeDescription,
                 DATE_FORMAT(
@@ -203,7 +203,7 @@ class ActivityDataGrid extends DataGrid
             LEFT JOIN activity_type
                 ON activity.type = activity_type.activity_type_id
             LEFT JOIN joborder
-                ON activity.joborder_id = joborder.joborder_id
+                ON activity.joborder_id = joborder.joborder_id %s
             LEFT JOIN company
                 ON joborder.company_id = company.company_id
             INNER JOIN candidate
@@ -225,7 +225,7 @@ class ActivityDataGrid extends DataGrid
                 joborder.is_hot AS jobIsHot,
                 company.is_hot AS companyIsHot,
                 company.company_id AS companyID,
-                activity.joborder_id AS jobOrderID,
+                joborder.joborder_id AS jobOrderID,
                 activity.notes AS notes,
                 activity_type.short_description AS typeDescription,
                 DATE_FORMAT(
@@ -250,7 +250,7 @@ class ActivityDataGrid extends DataGrid
             LEFT JOIN activity_type
                 ON activity.type = activity_type.activity_type_id
             LEFT JOIN joborder
-                ON activity.joborder_id = joborder.joborder_id
+                ON activity.joborder_id = joborder.joborder_id %s
             LEFT JOIN company
                 ON joborder.company_id = company.company_id
             INNER JOIN contact
@@ -263,13 +263,17 @@ class ActivityDataGrid extends DataGrid
             %s
             %s",
             $distinct,
+            JobOrders::visibilityCriterion(),
             DATA_ITEM_CANDIDATE,
-            $adminHiddenCriterion,
+            $_SESSION['CATS']->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ
+                ? $adminHiddenCriterion : 'AND 1 = 0',
             $this->dateCriterion,
             (strlen($whereSQL) > 0) ? ' AND ' . $whereSQL : '',
             $distinct,
+            JobOrders::visibilityCriterion(),
             DATA_ITEM_CONTACT,
-            $this->dateCriterion,
+            $_SESSION['CATS']->getAccessLevel('contacts.show') >= ACCESS_LEVEL_READ
+                ? $this->dateCriterion : 'AND 1 = 0',
             (strlen($whereSQL) > 0) ? ' AND ' . $whereSQL : '',
             (strlen($havingSQL) > 0) ? ' HAVING ' . $havingSQL : '',
             $orderSQLWithTieBreaker,

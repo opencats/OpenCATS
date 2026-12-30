@@ -101,6 +101,7 @@ function Activity_fillTypeSelect(selectList, selectedText)
 function Activity_fillRegardingSelect(selectList, jobOrderNodes, selectedText, selectedJobOrderID)
 {
     var hasValidJobOrderID = false;
+    var foundJobOrder = false;
 
     if (selectedJobOrderID && selectedJobOrderID.match(/^\d+$/) && selectedJobOrderID != '0')
     {
@@ -108,7 +109,7 @@ function Activity_fillRegardingSelect(selectList, jobOrderNodes, selectedText, s
     }
 
     /* General option. */
-    generalOption = document.createElement("option");
+    var generalOption = document.createElement("option");
     generalOption.value = "NULL";
     generalOption.appendChild(document.createTextNode("General"));
     if (!hasValidJobOrderID)
@@ -144,6 +145,7 @@ function Activity_fillRegardingSelect(selectList, jobOrderNodes, selectedText, s
         option.appendChild(document.createTextNode(optionText));
         if (hasValidJobOrderID && option.value == selectedJobOrderID)
         {
+            foundJobOrder = true;
             option.setAttribute("selected", "selected");
         }
         else if (!hasValidJobOrderID && selectedText == optionText)
@@ -152,6 +154,16 @@ function Activity_fillRegardingSelect(selectList, jobOrderNodes, selectedText, s
             option.setAttribute("selected", "selected");
         }
         selectList.appendChild(option);
+    }
+
+    // A readable historical association can outlive the pipeline or contact assignment.
+    if (hasValidJobOrderID && !foundJobOrder)
+    {
+        var current = document.createElement("option");
+        current.value = selectedJobOrderID;
+        current.appendChild(document.createTextNode(selectedText));
+        current.setAttribute("selected", "selected");
+        selectList.appendChild(current);
     }
 }
 
@@ -505,6 +517,7 @@ function Activity_submitEditedEntry(notes, date, hour, minute, ampm,
         if (regardingTD.firstChild && regardingNode.firstChild)
         {
             regardingTD.textContent = regardingNode.firstChild.nodeValue;
+            regardingTD.setAttribute("data-joborder-id", jobOrderID == "NULL" ? "" : jobOrderID);
         }
 
         /* Replace the text inside the notes text span. */

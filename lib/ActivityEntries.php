@@ -407,15 +407,40 @@ class ActivityEntries
             LEFT JOIN user AS entered_by_user
                 ON activity.entered_by = entered_by_user.user_id
             LEFT JOIN joborder
-                ON activity.joborder_id = joborder.joborder_id
+                ON activity.joborder_id = joborder.joborder_id %s
             LEFT JOIN company
                 ON joborder.company_id = company.company_id
             WHERE
                 activity.activity_id = %s",
+            JobOrders::visibilityCriterion(),
             $this->_db->makeQueryInteger($activityID)
         );
 
         return $this->_db->getAssoc($sql);
+    }
+
+    /** Match getDataItemJobOrders when assigning a new job order. */
+    public static function canAssociateJobOrder($type, $parentID, $jobOrderID)
+    {
+        if ($_SESSION['CATS']->getAccessLevel('joborders.show') < ACCESS_LEVEL_READ)
+        {
+            return false;
+        }
+
+        if ($type == DATA_ITEM_CANDIDATE)
+        {
+            return (new Pipelines())->canAccessPair($parentID, $jobOrderID);
+        }
+
+        if ($type != DATA_ITEM_CONTACT || $_SESSION['CATS']->getAccessLevel('contacts.show') < ACCESS_LEVEL_READ)
+        {
+            return false;
+        }
+
+        $orders = (new Contacts())->getJobOrdersArray(
+            $parentID, $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA
+        );
+        return in_array((int) $jobOrderID, array_map('intval', array_column($orders, 'jobOrderID')), true);
     }
 
     /**
@@ -454,6 +479,13 @@ class ActivityEntries
             return false;
         }
 
+        // Never detach or delete a historical link the editor cannot see.
+        if (!empty($activity['jobOrderID']) && $activity['jobOrderID'] > 0 &&
+            !JobOrders::canAccess($activity['jobOrderID']))
+        {
+            return false;
+        }
+
         if ($activity['dataItemType'] == DATA_ITEM_CANDIDATE)
         {
             include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
@@ -477,7 +509,7 @@ class ActivityEntries
             "SELECT
                 activity.activity_id AS activityID,
                 activity.data_item_id AS dataItemID,
-                activity.joborder_id AS jobOrderID,
+                joborder.joborder_id AS jobOrderID,
                 activity.notes AS notes,
                 DATE_FORMAT(
                     activity.date_occurred, '" . $this->_mysqlDateTimeFormat . "'
@@ -501,7 +533,7 @@ class ActivityEntries
             LEFT JOIN activity_type
                 ON activity.type = activity_type.activity_type_id
             LEFT JOIN joborder
-                ON activity.joborder_id = joborder.joborder_id
+                ON activity.joborder_id = joborder.joborder_id %s
             LEFT JOIN company
                 ON joborder.company_id = company.company_id
             WHERE
@@ -511,6 +543,7 @@ class ActivityEntries
             ORDER BY
                 dateCreatedSort DESC,
                 activity.activity_id DESC",
+            JobOrders::visibilityCriterion(),
             $this->_db->makeQueryInteger($dataItemID),
             $this->_db->makeQueryInteger($dataItemType)
         );
@@ -530,7 +563,7 @@ class ActivityEntries
             "SELECT
                 activity.activity_id AS activityID,
                 activity.data_item_id AS dataItemID,
-                activity.joborder_id AS jobOrderID,
+                joborder.joborder_id AS jobOrderID,
                 activity.notes AS notes,
                 DATE_FORMAT(
                     activity.date_occurred, '" . $this->_mysqlDateTimeFormat . "'
@@ -557,7 +590,7 @@ class ActivityEntries
             LEFT JOIN activity_type
                 ON activity.type = activity_type.activity_type_id
             LEFT JOIN joborder
-                ON activity.joborder_id = joborder.joborder_id
+                ON activity.joborder_id = joborder.joborder_id %s
             LEFT JOIN company
                 ON joborder.company_id = company.company_id
             INNER JOIN contact
@@ -569,6 +602,7 @@ class ActivityEntries
             ORDER BY
                 dateCreatedSort DESC,
                 activity.activity_id DESC",
+            JobOrders::visibilityCriterion(),
             $this->_db->makeQueryInteger($companyID),
             $this->_db->makeQueryInteger(DATA_ITEM_CONTACT)
         );

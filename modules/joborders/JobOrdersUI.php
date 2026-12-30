@@ -1225,6 +1225,12 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_GET['jobOrderID'];
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            !JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         if (!eval(Hooks::get('JO_CONSIDER_CANDIDATE_SEARCH'))) return;
 
@@ -1256,6 +1262,12 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_POST['jobOrderID'];
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            !JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $query = $this->getTrimmedInput('wildCardString', $_POST);
 
@@ -1330,14 +1342,14 @@ class JobOrdersUI extends UserInterface
         $jobOrderID  = $_POST['jobOrderID'];
         $candidateID = $_POST['candidateID'];
 
-        if (!CandidateAuthorization::canAccessCandidate($candidateID))
+        $pipelines = new Pipelines();
+        if (!$pipelines->canAdd($candidateID, $jobOrderID))
         {
             CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
         }
 
         if (!eval(Hooks::get('JO_ON_ADD_PIPELINE'))) return;
 
-        $pipelines = new Pipelines();
         if (!$pipelines->add($candidateID, $jobOrderID, $this->_userID))
         {
             CommonErrors::fatal(COMMONERROR_RECORDERROR, $this, 'Failed to add candidate to job order.');
@@ -1377,6 +1389,13 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_GET['jobOrderID'];
+        if ($this->getUserAccessLevel('pipelines.addToPipeline') < ACCESS_LEVEL_EDIT ||
+            $this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            !JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $candidates = new Candidates();
 
@@ -1439,6 +1458,13 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_POST['jobOrderID'];
+        if ($this->getUserAccessLevel('pipelines.addToPipeline') < ACCESS_LEVEL_EDIT ||
+            $this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            !JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         /* URI to transfer after candidate is successfully added. */
         $transferURI = sprintf(
@@ -1478,6 +1504,12 @@ class JobOrdersUI extends UserInterface
 
         $candidateID = $_GET['candidateID'];
         $jobOrderID  = $_GET['jobOrderID'];
+        $pipelines = new Pipelines();
+        if (!$pipelines->canAccessPair($candidateID, $jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $candidates = new Candidates();
         $candidateData = $candidates->get($candidateID);
@@ -1488,7 +1520,6 @@ class JobOrdersUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'The specified candidate ID could not be found.');
         }
 
-        $pipelines = new Pipelines();
         $pipelineData = $pipelines->get($candidateID, $jobOrderID);
 
         /* Bail out if we got an empty result set. */
@@ -1560,6 +1591,12 @@ class JobOrdersUI extends UserInterface
 
         $candidateID = $_GET['candidateID'];
         $jobOrderID  = $_GET['jobOrderID'];
+        $pipelines = new Pipelines();
+        if (!$pipelines->canAccessPair($candidateID, $jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $candidates = new Candidates();
         $candidateData = $candidates->get($candidateID);
@@ -1570,7 +1607,6 @@ class JobOrdersUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'The specified candidate ID could not be found.');
         }
 
-        $pipelines = new Pipelines();
         $pipelineData = $pipelines->get($candidateID, $jobOrderID);
 
         /* Bail out if we got an empty result set. */
@@ -1713,10 +1749,15 @@ class JobOrdersUI extends UserInterface
 
         $candidateID = $_POST['candidateID'];
         $jobOrderID  = $_POST['jobOrderID'];
+        $pipelines = new Pipelines();
+        if (!$pipelines->canAccessPair($candidateID, $jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         if (!eval(Hooks::get('JO_ON_REMOVE_PIPELINE'))) return;
 
-        $pipelines = new Pipelines();
         $pipelines->remove($candidateID, $jobOrderID);
 
         if (!eval(Hooks::get('JO_ON_REMOVE_PIPELINE_POST'))) return;
@@ -1907,6 +1948,11 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_GET['jobOrderID'];
+        if (!JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $this->_template->assign('isFinishedMode', false);
         $this->_template->assign('jobOrderID', $jobOrderID);
@@ -1930,6 +1976,11 @@ class JobOrdersUI extends UserInterface
         }
 
         $jobOrderID = $_POST['jobOrderID'];
+        if (!JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         if (!eval(Hooks::get('JO_ON_CREATE_ATTACHMENT_PRE'))) return;
 
@@ -1972,6 +2023,10 @@ class JobOrdersUI extends UserInterface
 
         $jobOrderID  = $_POST['jobOrderID'];
         $attachmentID = $_POST['attachmentID'];
+        if (!JobOrders::canAccess($jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
 
         $attachments = new Attachments();
         $attachment = $attachments->get($attachmentID);
@@ -2012,7 +2067,7 @@ class JobOrdersUI extends UserInterface
         $jobOrderID = $_POST['jobOrderID'];
 
         // FIXME: Checkbox?
-        $state = (boolean) $_POST['state'];
+        $state = (bool) $_POST['state'];
 
         $joborders = new JobOrders();
         $joborders->administrativeHideShow($jobOrderID, $state);

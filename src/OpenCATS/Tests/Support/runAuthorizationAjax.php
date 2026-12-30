@@ -54,6 +54,11 @@ class AuthorizationFixtureDatabase extends DatabaseConnection
     public function getLastInsertID() { return 42; }
     public function getAssoc($sql = null)
     {
+        // Account refresh precedes endpoint-specific reads.
+        if ($sql !== null && str_contains($sql, 'force_logout as forceLogout'))
+        {
+            return array('accessLevel' => $this->scenario['level'] ?? ACCESS_LEVEL_EDIT, 'forceLogout' => 0);
+        }
         $this->reads[] = $sql;
         if (($this->scenario['endpoint'] ?? '') === 'backup')
         {

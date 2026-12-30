@@ -229,29 +229,29 @@ class Attachments
     }
 
     /**
-     * Reassociates a attachment to a different record.
-     *
-     * @param integer Attachment ID.
-     * @param integer Data Item ID.
-     * @param flag Data Item type.
-     * @return boolean Was the query executed successfully?
+     * Only an unassigned bulk resume can be claimed by candidate creation.
+     * The conditional update also protects against concurrent submissions.
      */
     public function setDataItemID($attachmentID, $dataItemID, $dataItemType)
     {
+        if ($dataItemType != DATA_ITEM_CANDIDATE || $dataItemID <= 0)
+        {
+            return false;
+        }
+
         $sql = sprintf(
-            "UPDATE
-                attachment
-            SET
-                data_item_type = %s,
-                data_item_id = %s
-            WHERE
-                attachment_id = %s",
-            $this->_db->makeQueryInteger($dataItemType),
+            "UPDATE attachment
+            SET data_item_type = %s, data_item_id = %s
+            WHERE attachment_id = %s
+              AND data_item_type = %s AND data_item_id = 0 AND resume = 1
+              AND (content_type IS NULL OR content_type <> 'catsbackup')",
+            DATA_ITEM_CANDIDATE,
             $this->_db->makeQueryInteger($dataItemID),
-            $this->_db->makeQueryInteger($attachmentID)
+            $this->_db->makeQueryInteger($attachmentID),
+            DATA_ITEM_BULKRESUME
         );
 
-        return (bool) $this->_db->query($sql);
+        return $this->_db->query($sql) && $this->_db->getAffectedRows() == 1;
     }
 
     /**
@@ -543,6 +543,7 @@ class Attachments
         $sql = sprintf(
             "SELECT
                 IF(ISNULL(text), 0, 1) AS hasText,
+                resume AS isResume,
                 attachment_id AS attachmentID,
                 data_item_id AS dataItemID,
                 data_item_type AS dataItemType,

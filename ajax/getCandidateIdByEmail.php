@@ -13,6 +13,12 @@ include_once(__DIR__ . '/bootstrap.php');
 
 $interface = new SecureAJAXInterface();
 
+if ($_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+{
+    $interface->outputXMLErrorPage(-1, ERROR_NO_PERMISSION);
+    die();
+}
+
 include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
 
 if (!isset($_REQUEST['email']))

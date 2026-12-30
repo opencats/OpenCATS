@@ -46,6 +46,28 @@ class JobOrders
     }
 
 
+    /** For queries joining joborder, including selectors and activity history. */
+    public static function visibilityCriterion()
+    {
+        if ($_SESSION['CATS']->getAccessLevel('joborders.show') < ACCESS_LEVEL_READ)
+        {
+            return 'AND 1 = 0';
+        }
+        return $_SESSION['CATS']->getAccessLevel('joborders.hidden') >= ACCESS_LEVEL_SA
+            ? '' : 'AND (joborder.is_admin_hidden <> 1 OR joborder.is_admin_hidden IS NULL)';
+    }
+
+    public static function canAccess($jobOrderID)
+    {
+        $db = DatabaseConnection::getInstance();
+        $sql = sprintf(
+            "SELECT joborder_id FROM joborder WHERE joborder_id = %s %s",
+            $db->makeQueryInteger($jobOrderID),
+            self::visibilityCriterion()
+        );
+        return !empty($db->getAssoc($sql));
+    }
+
     /**
      * Adds a job order to the database and returns its job order ID.
      *

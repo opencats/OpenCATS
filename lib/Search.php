@@ -426,6 +426,7 @@ class SearchCandidates
             "SELECT
                 candidate.candidate_id AS candidateID,
                 candidate.first_name AS firstName,
+                candidate.is_hot AS isHot,
                 candidate.last_name AS lastName,
                 candidate.city AS city,
                 candidate.state AS state,
@@ -445,8 +446,12 @@ class SearchCandidates
                 candidate
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            WHERE
+                %s
             ORDER BY
                 %s %s",
+            $_SESSION['CATS']->getAccessLevel('candidates.hidden') >= ACCESS_LEVEL_SA
+                ? '1 = 1' : '(candidate.is_admin_hidden <> 1 OR candidate.is_admin_hidden IS NULL)',
             $sortBy,
             $sortDirection
         );
@@ -470,6 +475,7 @@ class SearchCandidates
                 candidate.candidate_id AS candidateID,
                 IF(candidate_duplicates.new_candidate_id, 1, 0) AS isDuplicateCandidate,
                 candidate.first_name AS firstName,
+                candidate.is_hot AS isHot,
                 candidate.last_name AS lastName,
                 candidate.city AS city,
                 candidate.state AS state,

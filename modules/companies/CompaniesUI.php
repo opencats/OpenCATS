@@ -1129,6 +1129,11 @@ class CompaniesUI extends UserInterface
 
     private function getCompanyForAction($companyID)
     {
+        if ($this->getUserAccessLevel('companies.show') < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         $companies = new Companies();
         $company = $companies->get($companyID);
         if (empty($company))

@@ -35,7 +35,8 @@ if (!$interface->isRequiredIDValid('type'))
     die();
 }
 
-if (!$interface->isOptionalIDValid('jobOrderID'))
+if (!is_string($_POST['jobOrderID'] ?? null) ||
+    ($_POST['jobOrderID'] !== 'NULL' && (!ctype_digit($_POST['jobOrderID']) || (int) $_POST['jobOrderID'] <= 0)))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid job order ID.');
     die();
@@ -57,7 +58,17 @@ if (!$activityEntries->canModify($activityEntry, false))
 }
 
 $type       = $_POST['type'];
-$jobOrderID = isset($_POST['jobOrderID']) ? trim($_POST['jobOrderID']) : null;
+$jobOrderID = (int) $_POST['jobOrderID'];
+if ($jobOrderID <= 0)
+{
+    $jobOrderID = -1;
+}
+else if ($jobOrderID !== (int) $activityEntry['jobOrderID'] &&
+    !ActivityEntries::canAssociateJobOrder($activityEntry['dataItemType'], $activityEntry['dataItemID'], $jobOrderID))
+{
+    $interface->outputXMLErrorPage(-1, ERROR_NO_PERMISSION);
+    die();
+}
 
 /* Decode and trim the activity notes from the company. */
 $activityNote = trim(urldecode($_POST['notes']));
@@ -71,13 +82,6 @@ if (!DateUtility::validate('-', $activityDate, $dateFormatFlag))
 {
     die('Invalid availability date.');
     return;
-}
-
-if ($jobOrderID === null || $jobOrderID === '' || $jobOrderID === 'NULL' ||
-    $jobOrderID === '0' || $jobOrderID === '-1' || !is_numeric($jobOrderID) ||
-    (int) $jobOrderID <= 0)
-{
-    $jobOrderID = -1;
 }
 
 /* Convert time fields to a 'HH:MM:SS' string. */

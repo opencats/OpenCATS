@@ -38,7 +38,8 @@ class JobOrderAttachmentAuthorizationTest extends AuthorizationTestCase
     #[DataProvider('invalidParents')]
     public function testRejectsAttachmentOutsideRequestedJobOrder($type, $parent): void
     {
-        $this->db->method('getAssoc')->willReturn($this->attachment($type, $parent));
+        $this->db->method('getAssoc')->willReturnCallback(fn($sql) =>
+            str_contains($sql, 'FROM joborder') ? array('joborder_id' => 7) : $this->attachment($type, $parent));
         $this->assertCommonError(COMMONERROR_BADINDEX, fn() => $this->ui(JobOrdersUI::class)->handleRequest());
         self::assertSame(array(), $this->queries);
     }

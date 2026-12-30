@@ -49,6 +49,44 @@ class AttachmentsUI extends UserInterface
     }
 
 
+    private function canDownload($attachment)
+    {
+        if ($attachment['contentType'] === 'catsbackup')
+        {
+            return $this->getUserAccessLevel('settings.createBackup') >= ACCESS_LEVEL_SA &&
+                $attachment['dataItemType'] == DATA_ITEM_COMPANY &&
+                $attachment['dataItemID'] == $_SESSION['CATS']->getSiteCompanyID();
+        }
+
+        $id = $attachment['dataItemID'];
+        switch ($attachment['dataItemType'])
+        {
+            case DATA_ITEM_CANDIDATE:
+                return $this->getUserAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
+                    CandidateAuthorization::canAccessCandidate($id);
+
+            case DATA_ITEM_BULKRESUME:
+                return CandidateAuthorization::canAccessBulkResume($attachment);
+
+            case DATA_ITEM_JOBORDER:
+                include_once(LEGACY_ROOT . '/lib/JobOrders.php');
+                return JobOrders::canAccess($id);
+
+            case DATA_ITEM_COMPANY:
+                include_once(LEGACY_ROOT . '/lib/Companies.php');
+                return $this->getUserAccessLevel('companies.show') >= ACCESS_LEVEL_READ &&
+                    !empty((new Companies())->get($id));
+
+            case DATA_ITEM_CONTACT:
+                include_once(LEGACY_ROOT . '/lib/Contacts.php');
+                return $this->getUserAccessLevel('contacts.show') >= ACCESS_LEVEL_READ &&
+                    !empty((new Contacts())->get($id));
+
+            default:
+                return false;
+        }
+    }
+
     private function getAttachment()
     {
         // FIXME: Do we really need to mess with memory limits here? We're only reading ~80KB at a time...
@@ -64,9 +102,10 @@ class AttachmentsUI extends UserInterface
         $attachmentID = $_GET['id'];
 
         $attachments = new Attachments();
-        $rs = $attachments->get($attachmentID, false);
+        $rs = $attachments->get($attachmentID);
 
-        if (!isset($rs['attachmentID']) || md5($rs['directoryName']) != $_GET['directoryNameHash'])
+        if (!isset($rs['attachmentID']) || !is_string($_GET['directoryNameHash'] ?? null) ||
+            !hash_equals(md5($rs['directoryName']), $_GET['directoryNameHash']))
         {
             CommonErrors::fatal(
                 COMMONERROR_BADFIELDS,
@@ -75,17 +114,7 @@ class AttachmentsUI extends UserInterface
             );
         }
 
-        if (!CandidateAuthorization::canAccessCandidateAttachment($attachmentID, $rs))
-        {
-            CommonErrors::fatal(
-                COMMONERROR_PERMISSION,
-                $this,
-                'Invalid user level for action.'
-            );
-        }
-        
-        if ($rs['contentType'] === 'catsbackup' &&
-            $this->getUserAccessLevel('settings.createBackup') < ACCESS_LEVEL_SA)
+        if (!$this->canDownload($rs))
         {
             CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
         }

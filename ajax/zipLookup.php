@@ -25,9 +25,9 @@ $searchableZip = $zipLookup->makeSearchableUSZip($zip);
 
 $data = $zipLookup->getCityStateByZip($searchableZip, $country);
 
-$street = $data[1];
-$city  = $data[2];
-$state = $data[3];
+$street = htmlspecialchars($data[1], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING);
+$city = htmlspecialchars($data[2], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING);
+$state = htmlspecialchars($data[3], ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE | ENT_DISALLOWED, AJAX_ENCODING);
 
 /* Send back the XML data. */
 $interface->outputXMLPage(

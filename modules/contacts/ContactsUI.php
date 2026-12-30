@@ -1096,6 +1096,11 @@ class ContactsUI extends UserInterface
         }
 
         $contactID = $_GET['contactID'];
+        if ($this->getUserAccessLevel('contacts.show') < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         $contacts = new Contacts();
         $contactData = $contacts->get($contactID);
@@ -1357,6 +1362,12 @@ class ContactsUI extends UserInterface
         }
 
         $contactID = $_POST['contactID'];
+        if ($this->getUserAccessLevel('contacts.show') < ACCESS_LEVEL_READ ||
+            ($regardingID > 0 && !ActivityEntries::canAssociateJobOrder(DATA_ITEM_CONTACT, $contactID, $regardingID)))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         //if (!eval(Hooks::get('CONTACT_ON_ADD_ACTIVITY_SCHEDULE_EVENT_PRE'))) return;
 

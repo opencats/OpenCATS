@@ -408,6 +408,11 @@ class Pipelines
      */
     public function getCandidatePipeline($candidateID)
     {
+        if ($_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+        {
+            return array();
+        }
+
         $sql = sprintf(
             "SELECT
                 company.company_id AS companyID,
@@ -452,8 +457,9 @@ class Pipelines
             INNER JOIN candidate_joborder_status
                 ON candidate_joborder.status = candidate_joborder_status.candidate_joborder_status_id
             WHERE
-                candidate.candidate_id = %s",
-            $this->_db->makeQueryInteger($candidateID)
+                candidate.candidate_id = %s %s",
+            $this->_db->makeQueryInteger($candidateID),
+            JobOrders::visibilityCriterion()
         );
 
         return $this->_db->getAllAssoc($sql);
@@ -467,6 +473,11 @@ class Pipelines
      */
     public function getNonClosedCandidatePipeline($candidateID)
     {
+        if ($_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+        {
+            return array();
+        }
+
         $sql = sprintf(
             "SELECT
                 company.company_id AS companyID,
@@ -511,10 +522,11 @@ class Pipelines
             INNER JOIN candidate_joborder_status
                 ON candidate_joborder.status = candidate_joborder_status.candidate_joborder_status_id
             WHERE
-                candidate.candidate_id = %s
+                candidate.candidate_id = %s %s
             AND
                 joborder.status NOT IN %s",
             $this->_db->makeQueryInteger($candidateID),
+            JobOrders::visibilityCriterion(),
             JobOrderStatuses::getClosedStatusSQL()
         );
 
@@ -529,6 +541,11 @@ class Pipelines
      */
     public function getJobOrderPipeline($jobOrderID, $orderBy = '')
     {
+        if ($_SESSION['CATS']->getAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+        {
+            return array();
+        }
+
         $sql = sprintf(
             "SELECT
                 IF(attachment_id, 1, 0) AS attachmentPresent,
@@ -631,6 +648,22 @@ class Pipelines
         }
 
         return $visibleRows;
+    }
+
+    /** New relationships have no pipeline ID to authorize yet. */
+    public function canAdd($candidateID, $jobOrderID)
+    {
+        include_once(LEGACY_ROOT . '/lib/CandidateAuthorization.php');
+        include_once(LEGACY_ROOT . '/lib/JobOrders.php');
+        return $_SESSION['CATS']->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
+            CandidateAuthorization::canAccessCandidate($candidateID) &&
+            JobOrders::canAccess($jobOrderID);
+    }
+
+    public function canAccessPair($candidateID, $jobOrderID)
+    {
+        $id = $this->getCandidateJobOrderID($candidateID, $jobOrderID);
+        return $id > 0 && $this->canAccess($id);
     }
 
     /**

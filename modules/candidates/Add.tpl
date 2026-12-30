@@ -220,7 +220,7 @@
                             <?php if ($this->isParsingEnabled): ?>
                                 <input type="hidden" name="loadDocument" id="loadDocument" value="">
                                 <input type="hidden" name="parseDocument" id="parseDocument" value="">
-                                <input type="hidden" name="documentTempFile" id="documentTempFile" value="<?php echo (isset($this->preassignedFields['documentTempFile']) ? $this->preassignedFields['documentTempFile'] : ''); ?>">
+                                <input type="hidden" name="documentTempFile" id="documentTempFile" value="<?php echo Template::escapeAttr($this->preassignedFields['documentTempFile'] ?? ''); ?>">
                                 <div>
                                     <div class="row g-2 align-items-start mb-2">
                                         <div class="col-12 col-sm">
@@ -233,13 +233,13 @@
                                     </div>
                                     <div class="row g-2 align-items-start mb-2">
                                         <div class="col-12 col-sm">
-                                            <?php if (isset($this->preassignedFields['documentTempFile']) && ($tempFile = $this->preassignedFields['documentTempFile']) != ''): ?>
+                                            <?php if (!empty($this->preassignedFields['documentTempFile'])): ?>
                                             <div id="showAttachmentDetails">
                                                 <div>
                                                     <div class="row g-2 align-items-start mb-2">
                                                         <div class="col-12 col-sm">
                                                             <img src="images/parser/attachment.gif">
-                                                            Attachment: <span><?php echo $tempFile; ?></span>
+                                                            Attachment: <span><?php $this->_($this->preassignedFields['documentFilename'] ?? ''); ?></span>
                                                         </div>
                                                         <div class="col-12 col-sm">
                                                             <a href="javascript:void(0);" onclick="removeDocumentFile();">(remove)</a>
@@ -249,7 +249,7 @@
                                             </div>
                                             <?php endif; ?>
 
-                                            <label for="documentText" class="form-label small mb-1">Resume contents</label><textarea class="form-control form-control-sm" tabindex="90" name="documentText" id="documentText" rows="5" cols="40" onmousemove="documentCheck();" onchange="documentCheck();" onmousedown="documentCheck();" onkeypress="documentCheck();"><?php echo $this->contents; ?></textarea>
+                                            <label for="documentText" class="form-label small mb-1">Resume contents</label><textarea class="form-control form-control-sm" tabindex="90" name="documentText" id="documentText" rows="5" cols="40" onmousemove="documentCheck();" onchange="documentCheck();" onmousedown="documentCheck();" onkeypress="documentCheck();"><?php $this->_($this->contents); ?></textarea>
                                             <br>
                                             <div>
                                             (<b>hint:</b> you may also paste the resume contents)
@@ -298,7 +298,8 @@
                                     <?php $this->_($this->associatedAttachmentRS['originalFilename']) ?>
                                 </a>
                                 <?php echo($this->associatedAttachmentRS['previewLink']); ?>
-                                <input type="hidden" name="associatedAttachment" value="<?php echo($this->associatedAttachment); ?>">
+                                <input type="hidden" name="associatedAttachment" value="<?php $this->_($this->associatedAttachment); ?>">
+                                <input type="hidden" name="attachmentToken" value="<?php $this->_($this->attachmentToken); ?>">
                             <?php endif; ?>
                         </div>
                         <div class="col-12 col-sm">&nbsp;</div>

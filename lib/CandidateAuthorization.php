@@ -42,21 +42,24 @@ class CandidateAuthorization
         return $attachments->get($attachmentID);
     }
 
+    public static function canAccessBulkResume($attachment)
+    {
+        return isset($attachment['attachmentID'], $attachment['dataItemID']) &&
+            $attachment['dataItemType'] == DATA_ITEM_BULKRESUME &&
+            $attachment['dataItemID'] == 0 && $attachment['isResume'] == 1 &&
+            $attachment['contentType'] !== 'catsbackup' &&
+            $_SESSION['CATS']->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
+            $_SESSION['CATS']->getAccessLevel('candidates.search') >= ACCESS_LEVEL_READ;
+    }
+
     public static function canAccessCandidateAttachment($attachmentID, &$attachment = null)
     {
         $attachment = self::getAttachment($attachmentID);
-        if (!isset($attachment['attachmentID']))
-        {
-            return false;
-        }
-
-        if ($attachment['dataItemType'] == DATA_ITEM_CANDIDATE)
-        {
-            $candidate = null;
-            return self::canAccessCandidate($attachment['dataItemID'], $candidate);
-        }
-
-        return true;
+        return isset($attachment['attachmentID']) &&
+            $attachment['dataItemType'] == DATA_ITEM_CANDIDATE &&
+            ($attachment['contentType'] ?? null) !== 'catsbackup' &&
+            $_SESSION['CATS']->getAccessLevel('candidates.show') >= ACCESS_LEVEL_READ &&
+            self::canAccessCandidate($attachment['dataItemID']);
     }
 }
 

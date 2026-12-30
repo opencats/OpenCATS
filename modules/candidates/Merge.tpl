@@ -14,10 +14,10 @@
 
     <?php if (!$this->isFinishedMode): ?>
 
-            <form id="chooseMergeInformation" name="chooseMergeInformationForm" action="<?php echo(CATSUtility::getIndexName()); ?>?m=candidates&amp;a=mergeInfo" method="post">
+            <form id="chooseMergeInformation" name="chooseMergeInformationForm" action="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>?m=candidates&amp;a=mergeInfo" method="post">
                 <input type="hidden" name="postback" value="postback">
-                <input type="hidden" id="oldCandidateID" name="oldCandidateID" value="<?php echo $this->oldCandidateID; ?>">
-                <input type="hidden" id="newCandidateID" name="newCandidateID" value="<?php echo $this->newCandidateID; ?>">
+                <input type="hidden" id="oldCandidateID" name="oldCandidateID" value="<?php echo Template::escapeAttr($this->oldCandidateID); ?>">
+                <input type="hidden" id="newCandidateID" name="newCandidateID" value="<?php echo Template::escapeAttr($this->newCandidateID); ?>">
 
 <div class="table-responsive"><table class="table table-sm table-striped align-middle"><thead>
                 <tr>
@@ -29,10 +29,10 @@
                     <td colspan=4>First Name&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['firstName']); ?></td>
+                    <td><?php $this->_($this->rsOld['firstName']); ?></td>
                     <td><input type="radio" name="firstName" value=0 class="form-check-input" aria-label="Keep original firstName"></td>
                     <td><input type="radio" name="firstName" value=1 checked class="form-check-input" aria-label="Keep duplicate firstName"></td>
-                    <td><?php echo($this->rsNew['firstName']); ?></td>
+                    <td><?php $this->_($this->rsNew['firstName']); ?></td>
                 </tr>
 
 
@@ -40,20 +40,20 @@
                     <td colspan=4>Middle Name&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['middleName']); ?></td>
+                    <td><?php $this->_($this->rsOld['middleName']); ?></td>
                     <td><input type="radio" name="middleName" value=0 class="form-check-input" aria-label="Keep original middleName"></td>
                     <td><input type="radio" name="middleName" value=1 checked class="form-check-input" aria-label="Keep duplicate middleName"></td>
-                    <td><?php echo($this->rsNew['middleName']); ?></td>
+                    <td><?php $this->_($this->rsNew['middleName']); ?></td>
                 </tr>
 
                 <tr>
                     <td colspan=4>Last Name&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['lastName']); ?></td>
+                    <td><?php $this->_($this->rsOld['lastName']); ?></td>
                     <td><input type="radio" name="lastName" value=0 class="form-check-input" aria-label="Keep original lastName"></td>
                     <td><input type="radio" name="lastName" value=1 checked class="form-check-input" aria-label="Keep duplicate lastName"></td>
-                    <td><?php echo($this->rsNew['lastName']); ?></td>
+                    <td><?php $this->_($this->rsNew['lastName']); ?></td>
                 </tr>
 
 
@@ -61,55 +61,55 @@
                     <td colspan=4>E-mails (max. 2)&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['email1'] == '') ?  '(none)' : ($this->rsOld['email1']);  ?></td>
-                    <td><input type="checkbox" name="email[]" value="<?php echo ($this->rsOld['email1'] == '') ?  '' : ($this->rsOld['email1']); ?>" onclick="return keepCount('email')" class="form-check-input" aria-label="Keep original email"></td>
-                    <td><input type="checkbox" name="email[]" value="<?php echo ($this->rsNew['email1'] == '') ?  '' : ($this->rsNew['email1']); ?>" onclick="return keepCount('email')" checked class="form-check-input" aria-label="Keep duplicate email"></td>
-                    <td><?php echo($this->rsNew['email1'] == '') ?  '(none)' : ($this->rsNew['email1']);  ?></td>
+                    <td><?php $this->_($this->rsOld['email1'] == '' ? '(none)' : $this->rsOld['email1']);  ?></td>
+                    <td><input type="checkbox" name="email[]" value="<?php echo Template::escapeAttr($this->rsOld['email1']); ?>" onclick="return keepCount('email')" class="form-check-input" aria-label="Keep original email"></td>
+                    <td><input type="checkbox" name="email[]" value="<?php echo Template::escapeAttr($this->rsNew['email1']); ?>" onclick="return keepCount('email')" checked class="form-check-input" aria-label="Keep duplicate email"></td>
+                    <td><?php $this->_($this->rsNew['email1'] == '' ? '(none)' : $this->rsNew['email1']);  ?></td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['email2'] == '') ?  '(none)' : ($this->rsOld['email2']); ?></td>
-                    <td><input type="checkbox" name="email[]" value="<?php echo ($this->rsOld['email2'] == '') ?  '' : ($this->rsOld['email2']); ?>" onclick="return keepCount('email')" class="form-check-input" aria-label="Keep original email"></td>
-                    <td><input type="checkbox" name="email[]" value="<?php echo ($this->rsNew['email2'] == '') ?  '' : ($this->rsNew['email2']); ?>" onclick="return keepCount('email')" checked class="form-check-input" aria-label="Keep duplicate email"></td>
-                    <td><?php echo($this->rsNew['email2'] == '') ?  '(none)' : ($this->rsNew['email2']); ?></td>
+                    <td><?php $this->_($this->rsOld['email2'] == '' ? '(none)' : $this->rsOld['email2']); ?></td>
+                    <td><input type="checkbox" name="email[]" value="<?php echo Template::escapeAttr($this->rsOld['email2']); ?>" onclick="return keepCount('email')" class="form-check-input" aria-label="Keep original email"></td>
+                    <td><input type="checkbox" name="email[]" value="<?php echo Template::escapeAttr($this->rsNew['email2']); ?>" onclick="return keepCount('email')" checked class="form-check-input" aria-label="Keep duplicate email"></td>
+                    <td><?php $this->_($this->rsNew['email2'] == '' ? '(none)' : $this->rsNew['email2']); ?></td>
                 </tr>
                 <tr>
                     <td colspan=4>Cell phone&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['phoneCell'] == '') ? '(none)' : ($this->rsOld['phoneCell']); ?></td>
+                    <td><?php $this->_($this->rsOld['phoneCell'] == '' ? '(none)' : $this->rsOld['phoneCell']); ?></td>
                     <td><input type="radio" name="phoneCell" value=0 class="form-check-input" aria-label="Keep original phoneCell"></td>
                     <td><input type="radio" name="phoneCell" value=1 checked class="form-check-input" aria-label="Keep duplicate phoneCell"></td>
-                    <td><?php echo($this->rsNew['phoneCell'] == '') ? '(none)' : ($this->rsNew['phoneCell']); ?></td>
+                    <td><?php $this->_($this->rsNew['phoneCell'] == '' ? '(none)' : $this->rsNew['phoneCell']); ?></td>
                 </tr>
 
                 <tr>
                     <td colspan=4>Home phone&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['phoneHome'] == '') ? '(none)' : ($this->rsOld['phoneHome']); ?></td>
+                    <td><?php $this->_($this->rsOld['phoneHome'] == '' ? '(none)' : $this->rsOld['phoneHome']); ?></td>
                     <td><input type="radio" name="phoneHome" value=0 class="form-check-input" aria-label="Keep original phoneHome"></td>
                     <td><input type="radio" name="phoneHome" value=1 checked class="form-check-input" aria-label="Keep duplicate phoneHome"></td>
-                    <td><?php echo($this->rsNew['phoneHome'] == '') ? '(none)' : ($this->rsNew['phoneHome']); ?></td>
+                    <td><?php $this->_($this->rsNew['phoneHome'] == '' ? '(none)' : $this->rsNew['phoneHome']); ?></td>
                 </tr>
 
                 <tr>
                     <td colspan=4>Work phone&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['phoneWork'] == '') ? '(none)' : ($this->rsOld['phoneWork']); ?></td>
+                    <td><?php $this->_($this->rsOld['phoneWork'] == '' ? '(none)' : $this->rsOld['phoneWork']); ?></td>
                     <td><input type="radio" name="phoneWork" value=0 class="form-check-input" aria-label="Keep original phoneWork"></td>
                     <td><input type="radio" name="phoneWork" value=1 checked class="form-check-input" aria-label="Keep duplicate phoneWork"></td>
-                    <td><?php echo($this->rsNew['phoneWork'] == '') ? '(none)' : ($this->rsNew['phoneWork']); ?></td>
+                    <td><?php $this->_($this->rsNew['phoneWork'] == '' ? '(none)' : $this->rsNew['phoneWork']); ?></td>
                 </tr>
 
                 <tr>
                     <td colspan=4>Website&nbsp;</td>
                 </tr>
                 <tr>
-                    <td><?php echo($this->rsOld['webSite'] == '') ? '(none)' : ($this->rsOld['webSite']); ?></td>
+                    <td><?php $this->_($this->rsOld['webSite'] == '' ? '(none)' : $this->rsOld['webSite']); ?></td>
                     <td><input type="radio" name="website" value=0 class="form-check-input" aria-label="Keep original website"></td>
                     <td><input type="radio" name="website" value=1 checked class="form-check-input" aria-label="Keep duplicate website"></td>
-                    <td><?php echo($this->rsNew['webSite'] == '') ? '(none)' : ($this->rsNew['webSite']); ?></td>
+                    <td><?php $this->_($this->rsNew['webSite'] == '' ? '(none)' : $this->rsNew['webSite']); ?></td>
                 </tr>
 
                 <tr>
@@ -120,10 +120,10 @@
                         <td><?php echo "(none)"; ?></td>
                     <?php else: ?>
                         <td>
-                            <?php echo($this->rsOld['address']); ?>
-                            <?php if (!empty($this->rsOld['address2'])): ?><br><?php echo($this->rsOld['address2']); ?><?php endif; ?>
-                            <br><?php echo($this->rsOld['city']." ".$this->rsOld['zip']); ?>
-                            <br><?php echo($this->rsOld['state']); ?>
+                            <?php $this->_($this->rsOld['address']); ?>
+                            <?php if (!empty($this->rsOld['address2'])): ?><br><?php $this->_($this->rsOld['address2']); ?><?php endif; ?>
+                            <br><?php $this->_($this->rsOld['city']." ".$this->rsOld['zip']); ?>
+                            <br><?php $this->_($this->rsOld['state']); ?>
                         </td>
                     <?php endif; ?>
                     <td><input type="radio" name="address" value=0 class="form-check-input" aria-label="Keep original address"></td>
@@ -132,10 +132,10 @@
                         <td><?php echo "(none)";  ?></td>
                     <?php else: ?>
                         <td>
-                            <?php echo($this->rsNew['address']); ?>
-                            <?php if (!empty($this->rsNew['address2'])): ?><br><?php echo($this->rsNew['address2']); ?><?php endif; ?>
-                            <br><?php echo($this->rsNew['city']." ".$this->rsNew['zip']); ?>
-                            <br><?php echo($this->rsNew['state']); ?>
+                            <?php $this->_($this->rsNew['address']); ?>
+                            <?php if (!empty($this->rsNew['address2'])): ?><br><?php $this->_($this->rsNew['address2']); ?><?php endif; ?>
+                            <br><?php $this->_($this->rsNew['city']." ".$this->rsNew['zip']); ?>
+                            <br><?php $this->_($this->rsNew['state']); ?>
                         </td>
                     <?php endif; ?>
                 </tr>
@@ -152,7 +152,7 @@
     <?php else: ?>
         <div class="alert alert-success py-2" role="alert">These candidates have been successfully merged.</div>
 
-        <form method="get" action="<?php echo(CATSUtility::getIndexName()); ?>">
+        <form method="get" action="<?php echo Template::escapeAttr(CATSUtility::getIndexName()); ?>">
             <button type="button" name="close" value="Close" onclick="parentHidePopWinRefresh();" class="btn btn-sm btn-outline-secondary">Close</button>
         </form>
     <?php endif; ?>

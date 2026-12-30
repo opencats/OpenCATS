@@ -250,7 +250,8 @@ class CandidatesUI extends UserInterface
                 break;
 
             case 'addEditImage':
-                if ($this->getUserAccessLevel('candidates.addEditImage') < ACCESS_LEVEL_EDIT)
+                if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+                    $this->getUserAccessLevel('candidates.addEditImage') < ACCESS_LEVEL_EDIT)
                 {
                     CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
                 }
@@ -267,7 +268,8 @@ class CandidatesUI extends UserInterface
 
             /* Add an attachment to the candidate. */
             case 'createAttachment':
-                if ($this->getUserAccessLevel('candidates.createAttachment') < ACCESS_LEVEL_EDIT)
+                if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+                    $this->getUserAccessLevel('candidates.createAttachment') < ACCESS_LEVEL_EDIT)
                 {
                     CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
                 }
@@ -341,7 +343,8 @@ class CandidatesUI extends UserInterface
                 break;
 
             case 'show_questionnaire':
-                if ($this->getUserAccessLevel('candidates.show_questionnaire') < ACCESS_LEVEL_READ)
+                if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+                    $this->getUserAccessLevel('candidates.show_questionnaire') < ACCESS_LEVEL_READ)
                 {
                     CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
                 }
@@ -873,7 +876,18 @@ class CandidatesUI extends UserInterface
         {
             $associatedAttachment = $_GET['attachmentID'];
 
-            $associatedAttachmentRS = $this->enforceAttachmentCandidateHiddenAccess($associatedAttachment);
+            $associatedAttachmentRS = CandidateAuthorization::getAttachment($associatedAttachment);
+            if (!CandidateAuthorization::canAccessBulkResume($associatedAttachmentRS))
+            {
+                CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+            }
+
+            // Bind this form to its selected bulk resume, including across multiple open tabs.
+            $token = bin2hex(random_bytes(32));
+            $pending = $_SESSION['CATS']->retrieveValueByName('pendingBulkResumes') ?? array();
+            $pending[$token] = (int) $associatedAttachment;
+            $_SESSION['CATS']->storeValueByName('pendingBulkResumes', array_slice($pending, -50, null, true));
+            $this->_template->assign('attachmentToken', $token);
 
             /* Show an attachment icon based on the document's file type. */
             $attachmentIcon = strtolower(
@@ -982,6 +996,8 @@ class CandidatesUI extends UserInterface
 
     public function checkParsingFunctions()
     {
+        $staged = $_SESSION['CATS']->retrieveValueByName('candidateResume');
+
         if (isset($_POST['documentText'])) $contents = $_POST['documentText'];
         else $contents = '';
 
@@ -1014,7 +1030,9 @@ class CandidatesUI extends UserInterface
             'race'            => $this->getTrimmedInput('race', $_POST),
             'veteran'         => $this->getTrimmedInput('veteran', $_POST),
             'disability'      => $this->getTrimmedInput('disability', $_POST),
-            'documentTempFile'=> $this->getTrimmedInput('documentTempFile', $_POST),
+            'documentTempFile'=> $_POST['documentTempFile'] ?? '',
+            'documentFilename'=> $staged && $staged['token'] === ($_POST['documentTempFile'] ?? null)
+                ? $staged['name'] : '',
             'isFromParser'    => true
         );
 
@@ -1024,19 +1042,17 @@ class CandidatesUI extends UserInterface
          */
         if (isset($_POST['loadDocument']) && $_POST['loadDocument'] == 'true')
         {
-            // Get the upload file from the post data
-            $newFileName = FileUtility::getUploadFileFromPost(
-                'addcandidate', // Sub-directory of the site's upload folder
-                'documentFile'  // The DOM "name" from the <input> element
-            );
-
+            // Keep the original filename inside a private staging directory.
+            $token = bin2hex(random_bytes(32));
+            $directory = 'addcandidate/' . $token;
+            $newFileName = FileUtility::getUploadFileFromPost($directory, 'documentFile');
             if ($newFileName !== false)
             {
-                // Get the relative path to the file (to perform operations on)
-                $newFilePath = FileUtility::getUploadFilePath(
-                    'addcandidate', // The sub-directory
-                    $newFileName
-                );
+                $newFilePath = FileUtility::getUploadFilePath($directory, $newFileName);
+                if (!$newFilePath)
+                {
+                    CommonErrors::fatalModal(COMMONERROR_FILEERROR, $this, 'Unable to stage the resume.');
+                }
 
                 $documentToText = new DocumentToText();
                 $doctype = $documentToText->getDocumentType($newFilePath);
@@ -1058,23 +1074,17 @@ class CandidatesUI extends UserInterface
                     $fields['binaryData'] = true;
                 }
 
-                // Save the short (un-pathed) name
-                $fields['documentTempFile'] = $newFileName;
-
-                if (isset($_COOKIE['CATS_SP_TEMP_FILE']) && ($oldFile = $_COOKIE['CATS_SP_TEMP_FILE']) != '' &&
-                    strcasecmp($oldFile, $newFileName))
+                // A replacement may only remove this session's previous upload.
+                if ($staged)
                 {
-                    // Get the safe, old file they uploaded and didn't use (if exists) and delete
-                    $oldFilePath = FileUtility::getUploadFilePath('addcandidate', $oldFile);
-
-                    if ($oldFilePath !== false)
-                    {
-                        @unlink($oldFilePath);
-                    }
+                    @unlink($staged['path']);
+                    @rmdir(dirname($staged['path']));
                 }
-
-                // Prevent users from creating more than 1 temp file for single parsing (sp)
-                setcookie('CATS_SP_TEMP_FILE', $newFileName, time() + (60*60*24*7));
+                $_SESSION['CATS']->storeValueByName('candidateResume', array(
+                    'token' => $token, 'name' => $newFileName, 'path' => $newFilePath
+                ));
+                $fields['documentTempFile'] = $token;
+                $fields['documentFilename'] = $newFileName;
             }
 
             if (isset($_POST['parseDocument']) && $_POST['parseDocument'] == 'true' && $contents != '')
@@ -1530,6 +1540,12 @@ class CandidatesUI extends UserInterface
      */
     private function considerForJobSearch($candidateIDArray = array())
     {
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            $this->getUserAccessLevel('joborders.show') < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         
         /* Get list of candidates. */
         if (isset($_REQUEST['candidateIDArrayStored']) && $this->isRequiredIDValid('candidateIDArrayStored', $_REQUEST, true))
@@ -1564,8 +1580,6 @@ class CandidatesUI extends UserInterface
         {
             if (!$this->isRequiredIDValid($index, $candidateIDArray))
             {
-                echo('&'.$candidateID.'>');
-
                 CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
                 return;
             }
@@ -1701,8 +1715,6 @@ class CandidatesUI extends UserInterface
             {
                 if (!$this->isRequiredIDValid($index, $candidateIDArray))
                 {
-                    echo ($dataItemID);
-
                     CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
                     return;
                 }
@@ -1710,16 +1722,19 @@ class CandidatesUI extends UserInterface
         }
 
 
+        $jobOrderID = $_POST['jobOrderID'];
+        $pipelines = new Pipelines();
+        // Authorize the entire selection before adding even the first candidate.
         foreach ($candidateIDArray as $candidateID)
         {
-            $this->enforceCandidateHiddenAccess($candidateID);
+            if (!$pipelines->canAdd($candidateID, $jobOrderID))
+            {
+                CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+            }
         }
-
-        $jobOrderID  = $_POST['jobOrderID'];
 
         if (!eval(Hooks::get('CANDIDATE_ADD_TO_PIPELINE_PRE'))) return;
 
-        $pipelines = new Pipelines();
         $activityEntries = new ActivityEntries();
 
         /* Drop candidate ID's who are already in the pipeline */
@@ -1790,6 +1805,12 @@ class CandidatesUI extends UserInterface
         $candidateData = $this->enforceCandidateHiddenAccess($candidateID);
 
         $pipelines = new Pipelines();
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            ($selectedJobOrderID > 0 && !$pipelines->canAccessPair($candidateID, $selectedJobOrderID)))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         $pipelineRS = $pipelines->getNonClosedCandidatePipeline($candidateID);
         foreach ($pipelineRS as $rowIndex => $pipelineData)
         {
@@ -1871,6 +1892,12 @@ class CandidatesUI extends UserInterface
         $candidateData = $this->enforceCandidateHiddenAccess($candidateID);
 
         $pipelines = new Pipelines();
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            ($selectedJobOrderID > 0 && !$pipelines->canAccessPair($candidateID, $selectedJobOrderID)))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         $pipelineRS = $pipelines->getCandidatePipeline($candidateID);
         if (empty($pipelineRS))
         {
@@ -1881,17 +1908,18 @@ class CandidatesUI extends UserInterface
         $statusRS = $pipelines->getStatusesForPicking();
         if ($selectedJobOrderID != -1)
         {
-            $pipelineData = ResultSetUtility::findRowByColumnValue(
+            $pipelineIndex = ResultSetUtility::findRowByColumnValue(
                 $pipelineRS,
                 'jobOrderID',
                 $selectedJobOrderID
             );
-            if ($pipelineData === false)
+            if ($pipelineIndex === false)
             {
                 CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'The specified pipeline entry could not be found.');
                 return;
             }
 
+            $pipelineData = $pipelineRS[$pipelineIndex];
             $selectedStatusID = $pipelineData['statusID'];
         }
         else
@@ -2072,12 +2100,15 @@ class CandidatesUI extends UserInterface
         }
 
         $candidateID = $_POST['candidateID'];
-        $this->enforceCandidateHiddenAccess($candidateID);
         $jobOrderID  = $_POST['jobOrderID'];
+        $pipelines = new Pipelines();
+        if (!$pipelines->canAccessPair($candidateID, $jobOrderID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
 
         if (!eval(Hooks::get('CANDIDATE_REMOVE_FROM_PIPELINE_PRE'))) return;
 
-        $pipelines = new Pipelines();
         $pipelines->remove($candidateID, $jobOrderID);
 
         if (!eval(Hooks::get('CANDIDATE_REMOVE_FROM_PIPELINE_POST'))) return;
@@ -2684,7 +2715,7 @@ class CandidatesUI extends UserInterface
         $candidateID = $_POST['candidateID'];
 
         // FIXME: Checkbox?
-        $state = (boolean) $_POST['state'];
+        $state = (bool) $_POST['state'];
 
         $candidates = new Candidates();
         $candidates->administrativeHideShow($candidateID, $state);
@@ -2911,12 +2942,47 @@ class CandidatesUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_MISSINGFIELDS, $this);
         }
 
+        $staged = null;
+        if (!empty($_POST['documentTempFile']))
+        {
+            $staged = $_SESSION['CATS']->retrieveValueByName('candidateResume');
+            if (!$staged || $_POST['documentTempFile'] !== $staged['token'] || !is_file($staged['path']))
+            {
+                CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid resume selection.');
+            }
+        }
+
+        $attachmentID = null;
+        if (isset($_POST['associatedAttachment']))
+        {
+            $pending = $_SESSION['CATS']->retrieveValueByName('pendingBulkResumes');
+            $token = $_POST['attachmentToken'] ?? null;
+            if ($isModal || !is_string($token) || !isset($pending[$token]) ||
+                !is_string($_POST['associatedAttachment']) ||
+                !$this->isRequiredIDValid('associatedAttachment', $_POST) ||
+                $pending[$token] !== (int) $_POST['associatedAttachment'] ||
+                !CandidateAuthorization::canAccessBulkResume(CandidateAuthorization::getAttachment($pending[$token])))
+            {
+                CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+            }
+            $attachmentID = $pending[$token];
+        }
+
         if (!eval(Hooks::get('CANDIDATE_ON_ADD_PRE'))) return;
 
         $candidates = new Candidates();
         
         $duplicatesID = $candidates->checkDuplicity($firstName, $middleName, $lastName, $email1, $email2, $phoneHome, $phoneCell, $phoneWork, $address, $city);
         
+        if ($attachmentID !== null)
+        {
+            $db = DatabaseConnection::getInstance();
+            if (!$db->beginTransaction())
+            {
+                CommonErrors::fatalModal(COMMONERROR_RECORDERROR, $this, 'Unable to start candidate creation.');
+            }
+        }
+
         $candidateID = $candidates->add(
             $firstName,
             $middleName,
@@ -2952,11 +3018,23 @@ class CandidatesUI extends UserInterface
         );
 
         
+        if ($attachmentID !== null)
+        {
+            if ($candidateID <= 0 || !(new Attachments())->setDataItemID($attachmentID, $candidateID, DATA_ITEM_CANDIDATE))
+            {
+                $db->rollbackTransaction();
+                CommonErrors::fatalModal(COMMONERROR_RECORDERROR, $this, 'Unable to associate the resume.');
+            }
+            $db->commitTransaction();
+            unset($pending[$token]);
+            $_SESSION['CATS']->storeValueByName('pendingBulkResumes', $pending);
+        }
+
         if ($candidateID <= 0)
         {
             return $candidateID;
         }
-        
+
         if(sizeof($duplicatesID) > 0)
         {
             $candidates->addDuplicates($candidateID, $duplicatesID);
@@ -2972,19 +3050,8 @@ class CandidatesUI extends UserInterface
         );
         $candidates->updatePossibleSources($sourcesDifferences);
 
-        /* Associate an exsisting resume if the user created a candidate with one. (Bulk) */
-        if (isset($_POST['associatedAttachment']))
-        {
-            $attachmentID = $_POST['associatedAttachment'];
-            $this->enforceAttachmentCandidateHiddenAccess($attachmentID);
-
-            $attachments = new Attachments();
-            $attachments->setDataItemID($attachmentID, $candidateID, DATA_ITEM_CANDIDATE);
-        }
-
-        /* Attach a resume if the user uploaded one. (http POST) */
-        /* NOTE: This function cannot be called if parsing is enabled */
-        else if (isset($_FILES['file']) && !empty($_FILES['file']['name']))
+        /* The bulk resume, if supplied, was already claimed at creation. */
+        if ($attachmentID === null && !empty($_FILES['file']['name']))
         {
             if (!eval(Hooks::get('CANDIDATE_ON_CREATE_ATTACHMENT_PRE'))) return;
 
@@ -3020,7 +3087,7 @@ class CandidatesUI extends UserInterface
          * file already and just needs to be attached. The attachment has also successfully
          * been DocumentToText converted, so we know it's a good file.
          */
-        else
+        else if ($attachmentID === null)
         {
             /**
              * Description: User clicks "browse" and selects a resume file. User doesn't click
@@ -3033,29 +3100,13 @@ class CandidatesUI extends UserInterface
              */
             $newFile = FileUtility::getUploadFileFromPost('addcandidate', 'documentFile');
 
+            $attachmentCreated = false;
+            $tempFile = $staged['name'] ?? false;
+            $tempFullPath = $staged['path'] ?? false;
             if ($newFile !== false)
             {
-                $newFilePath = FileUtility::getUploadFilePath('addcandidate', $newFile);
-
                 $tempFile = $newFile;
-                $tempFullPath = $newFilePath;
-            }
-            else
-            {
-                $attachmentCreated = false;
-
-                $tempFile = false;
-                $tempFullPath = false;
-
-                if (isset($_POST['documentTempFile']) && !empty($_POST['documentTempFile']))
-                {
-                    $tempFile = $_POST['documentTempFile'];
-                    // Get the path of the file they uploaded already to attach
-                    $tempFullPath = FileUtility::getUploadFilePath(// ID of the containing site
-                        'addcandidate',   // Sub-directory in their storage
-                        $tempFile         // Name of the file (not pathed)
-                    );
-                }
+                $tempFullPath = FileUtility::getUploadFilePath('addcandidate', $newFile);
             }
 
             if ($tempFile !== false && $tempFullPath !== false)
@@ -3086,8 +3137,15 @@ class CandidatesUI extends UserInterface
 
                 if (!eval(Hooks::get('CANDIDATE_ON_CREATE_ATTACHMENT_POST'))) return;
 
-                // Remove the cleanup cookie since the file no longer exists
-                setcookie('CATS_SP_TEMP_FILE', '');
+                if ($staged)
+                {
+                    if ($newFile !== false)
+                    {
+                        @unlink($staged['path']);
+                    }
+                    @rmdir(dirname($staged['path']));
+                    $_SESSION['CATS']->storeValueByName('candidateResume', null);
+                }
 
                 $attachmentCreated = true;
             }
@@ -3180,6 +3238,12 @@ class CandidatesUI extends UserInterface
 
         $candidateID = $_POST['candidateID'];
         $this->enforceCandidateHiddenAccess($candidateID);
+        if ($this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ ||
+            ($regardingID > 0 && !(new Pipelines())->canAccessPair($candidateID, $regardingID)))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
 
         if (!eval(Hooks::get('CANDIDATE_ON_ADD_ACTIVITY_CHANGE_STATUS_PRE'))) return;
 
@@ -3534,6 +3598,12 @@ class CandidatesUI extends UserInterface
             CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid job order ID.');
         }
 
+        $candidateID = $_POST['candidateID'];
+        if (!$pipelines->canAccessPair($candidateID, $regardingID))
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         if ($statusID == PIPELINE_STATUS_PLACED)
         {
             $jobOrders = new JobOrders();
@@ -3545,9 +3615,6 @@ class CandidatesUI extends UserInterface
                 );
             }
         }
-
-        $candidateID = $_POST['candidateID'];
-        $this->enforceCandidateHiddenAccess($candidateID);
 
         if (!eval(Hooks::get('CANDIDATE_ON_ADD_ACTIVITY_CHANGE_STATUS_PRE'))) return;
 
@@ -3836,11 +3903,14 @@ class CandidatesUI extends UserInterface
     
     private function findDuplicateCandidateSearch()
     {
-        $duplicateCandidateID = $_GET['candidateID'];
-        if($duplicateCandidateID == "")
+        $request = isset($_GET['candidateID']) ? $_GET : $_POST;
+        if (!is_string($request['candidateID'] ?? null) || !$this->isRequiredIDValid('candidateID', $request) ||
+            $this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
         {
-            $duplicateCandidateID = $_POST['candidateID'];
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
         }
+        $duplicateCandidateID = (int) $request['candidateID'];
+        $this->enforceCandidateHiddenAccess($duplicateCandidateID);
         $query = $this->getSanitisedInput('wildCardString', $_POST);
         $mode  = $this->getSanitisedInput('mode', $_POST);
 
@@ -3854,7 +3924,7 @@ class CandidatesUI extends UserInterface
                 break;
 
             default:
-                $rs = $search->all($query, 'candidate.last_name', 'ASC', 'true');
+                $rs = $search->all($query, 'candidate.last_name', 'ASC');
                 $resultsMode = false;
                 break;
         }
@@ -3892,6 +3962,17 @@ class CandidatesUI extends UserInterface
         $this->_template->display('./modules/candidates/LinkDuplicity.tpl');
     }
     
+    private function authorizeDuplicatePair($oldID, $newID)
+    {
+        if ((int) $oldID === (int) $newID ||
+            $this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatalModal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+        $this->enforceCandidateHiddenAccess($oldID);
+        $this->enforceCandidateHiddenAccess($newID);
+    }
+
     private function mergeDuplicates()
     {
         if (!$this->isRequiredIDValid('oldCandidateID', $_GET))
@@ -3902,6 +3983,8 @@ class CandidatesUI extends UserInterface
         {
             CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
         }
+        $this->authorizeDuplicatePair($_GET['oldCandidateID'], $_GET['newCandidateID']);
+
 
         $candidates = new Candidates();
         $oldCandidateID = $_GET['oldCandidateID'];
@@ -3929,6 +4012,8 @@ class CandidatesUI extends UserInterface
         {
             CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
         }
+        $this->authorizeDuplicatePair($_POST['oldCandidateID'], $_POST['newCandidateID']);
+
 
         $params = array();
         $params['firstName'] = $_POST['firstName'];
@@ -3967,6 +4052,8 @@ class CandidatesUI extends UserInterface
         {
             CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
         }
+        $this->authorizeDuplicatePair($_POST['oldCandidateID'], $_POST['newCandidateID']);
+
         $oldCandidateID = $_POST['oldCandidateID'];
         $newCandidateID = $_POST['newCandidateID'];
         $candidates->removeDuplicity($oldCandidateID, $newCandidateID);
@@ -3987,6 +4074,8 @@ class CandidatesUI extends UserInterface
         {
             CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
         }
+        $this->authorizeDuplicatePair($_POST['candidateID'], $_POST['duplicateCandidateID']);
+
         $oldCandidateID = $_POST['candidateID'];
         $newCandidateID = $_POST['duplicateCandidateID'];
         $candidates->addDuplicates($newCandidateID, $oldCandidateID);

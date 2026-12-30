@@ -17,6 +17,12 @@ include_once(LEGACY_ROOT . '/lib/Search.php');
 
 $interface = new SecureAJAXInterface();
 
+if ($_SESSION['CATS']->getAccessLevel('companies.show') < ACCESS_LEVEL_READ)
+{
+    $interface->outputXMLErrorPage(-1, ERROR_NO_PERMISSION);
+    die();
+}
+
 if (!isset($_REQUEST['dataName']))
 {
     $interface->outputXMLErrorPage(-1, 'Invalid data name.');

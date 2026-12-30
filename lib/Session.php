@@ -211,6 +211,28 @@ class CATSSession
         return $this->_isLoggedIn;
     }
 
+    /** Recheck the account before dispatching an authenticated CRM request. */
+    public function refreshAccountAccess()
+    {
+        if (!$this->isLoggedIn())
+        {
+            return false;
+        }
+
+        include_once(LEGACY_ROOT . '/lib/Users.php');
+        $account = (new Users())->getForceLogoutData($this->getUserID());
+        if (!isset($account['accessLevel']) || $account['accessLevel'] <= ACCESS_LEVEL_DISABLED ||
+            !empty($account['forceLogout']))
+        {
+            $this->logout();
+            unset($_SESSION['CATS'], $_SESSION['modules']);
+            return false;
+        }
+
+        $this->setRealAccessLevel($account['accessLevel']);
+        return true;
+    }
+
     /**
      * Marks a session as logged out.
      *

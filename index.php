@@ -81,32 +81,10 @@ $_SESSION['CATS']->startTimer();
  */
 $_SESSION['CATS']->checkForcedUpdate();
 
-/* Check to see if the user level suddenly changed. If the user was changed to disabled,
- * also log the user out.
- */
-// FIXME: This is slow!
-if ($_SESSION['CATS']->isLoggedIn())
+if ($_SESSION['CATS']->isLoggedIn() && !$_SESSION['CATS']->refreshAccountAccess())
 {
-    $users = new Users();
-    $forceLogoutData = $users->getForceLogoutData($_SESSION['CATS']->getUserID());
-
-    if (!empty($forceLogoutData) && ($forceLogoutData['forceLogout'] == 1 ||
-        $_SESSION['CATS']->getRealAccessLevel() != $forceLogoutData['accessLevel']))
-    {
-        $_SESSION['CATS']->setRealAccessLevel($forceLogoutData['accessLevel']);
-
-        if ($forceLogoutData['accessLevel'] == ACCESS_LEVEL_DISABLED ||
-            $forceLogoutData['forceLogout'] == 1)
-        {
-            /* Log the user out. */
-            $_SESSION['CATS']->logout();
-            unset($_SESSION['CATS']);
-            unset($_SESSION['modules']);
-
-            CATSUtility::transferRelativeURI('m=login');
-            die();
-        }
-    }
+    CATSUtility::transferRelativeURI('m=login');
+    die();
 }
 
 if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST' &&
@@ -131,9 +109,9 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST' &
 
 if (!empty($maintPage))
 {
+    /* Logged-in accounts were revalidated before reaching this guard. */
     if (PHP_SAPI !== 'cli' && file_exists('INSTALL_BLOCK') &&
         (!$_SESSION['CATS']->isLoggedIn() ||
-         empty($forceLogoutData) ||
          $_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) < ACCESS_LEVEL_SA))
     {
         die('No permission.');

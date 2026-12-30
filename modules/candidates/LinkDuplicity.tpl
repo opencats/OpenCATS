@@ -20,8 +20,7 @@
             <form id="searchByCandidateNameForm" name="searchByJobTitleForm" action="<?php echo(CATSUtility::getIndexName()); ?>?m=candidates&amp;a=linkDuplicate" method="post">
                 <input type="hidden" name="postback" id="postback" value="postback">
                 <input type="hidden" id="mode_candidateName" name="mode" value="searchByCandidateName">
-                <input type="hidden" id="candidateID" name="candidateID" value=<?php echo($this->duplicateCandidateID)?>>
-                <input type="hidden" id="candidateID_jobtitle" name="candidateIDArrayStored" value="<?php echo($this->candidateIDArrayStored); ?>">
+                <input type="hidden" id="candidateID" name="candidateID" value="<?php echo Template::escapeAttr($this->duplicateCandidateID); ?>">
 
                 <div class="row g-2 align-items-start mb-2">
                     <div class="col-12 col-sm"><label for="wildCardString_candidateName">Search by Candidate Name:</label></div>

@@ -764,13 +764,14 @@ class Contacts
             WHERE
                 contact.contact_id = %s
             AND
-                joborder.status NOT IN %s
+                joborder.status NOT IN %s %s
             ORDER BY
                 isAssigned DESC,
                 title ASC",
             $this->_db->makeQueryInteger($contactID),
             $this->_db->makeQueryInteger($contactID),
-            JobOrderStatuses::getClosedStatusSQL()
+            JobOrderStatuses::getClosedStatusSQL(),
+            JobOrders::visibilityCriterion()
         );
 
         return $this->_db->getAllAssoc($sql);

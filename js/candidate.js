@@ -42,7 +42,7 @@ function checkEmailAlreadyInSystem(email, sessionCookie)
 
         var idNode = http.responseXML.getElementsByTagName("id").item(0);
 
-        if (idNode.firstChild.nodeValue != -1)
+        if (idNode && idNode.firstChild && idNode.firstChild.nodeValue != -1)
         {
             candidateIsAlreadyInSystem = true;
             candidateIsAlreadyInSystemID = idNode.firstChild.nodeValue;
@@ -112,7 +112,7 @@ function checkPhoneAlreadyInSystem(phone, sessionCookie)
 
         var idNode = http.responseXML.getElementsByTagName("id").item(0);
 
-        if (idNode.firstChild.nodeValue != -1)
+        if (idNode && idNode.firstChild && idNode.firstChild.nodeValue != -1)
         {
             candidateIsAlreadyInSystem = true;
             candidateIsAlreadyInSystemID = idNode.firstChild.nodeValue;
