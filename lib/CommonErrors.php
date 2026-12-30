@@ -280,7 +280,7 @@ class CommonErrors
         catch (mysqli_sql_exception $e)
         {
             /* A logging failure must not hide the error being reported. */
-            error_log('Unable to log exception: ' . $e->getMessage());
+            error_log('Unable to log exception: database error ' . $e->getCode());
             return false;
         }
 
