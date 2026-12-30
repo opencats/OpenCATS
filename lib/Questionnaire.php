@@ -648,8 +648,8 @@ class Questionnaire
             $cData['bestTimeToCall'],
             $cData['owner'],
             $isHot ? true : false,
-            $cData['email1'],
-            $cData['email1']
+            '',
+            ''
         );
     }
 }
