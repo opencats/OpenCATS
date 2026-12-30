@@ -18,8 +18,8 @@ if( !defined('LEGACY_ROOT') )
 /* Database configuration. */
 define('DATABASE_USER', 'dev');
 define('DATABASE_PASS', 'dev');
-define('DATABASE_HOST', 'opencatsdb');
-define('DATABASE_NAME', 'cats_test');
+if (!defined('DATABASE_HOST')) define('DATABASE_HOST', 'opencatsdb');
+if (!defined('DATABASE_NAME')) define('DATABASE_NAME', 'cats_test');
 
 /* Authentication Configuration
  * Options are sql and ldap
@@ -103,7 +103,7 @@ define('MRU_ITEM_LENGTH', 20);
 define('RECENT_SEARCH_MAX_ITEMS', 5);
 
 /* HTML Encoding. */
-define('HTML_ENCODING', 'UTF-8');
+if (!defined('HTML_ENCODING')) define('HTML_ENCODING', 'UTF-8');
 
 /* AJAX Encoding. */
 define('AJAX_ENCODING', 'UTF-8');
