@@ -4,6 +4,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
+require_once './constants.php';
 require_once __DIR__ . '/../Support/AuthorizationTestCase.php';
 
 #[RunTestsInSeparateProcesses]
@@ -56,6 +57,77 @@ class ExportAuthorizationTest extends AuthorizationTestCase
             ob_end_clean();
         }
         self::assertSame("Name,Notes\r\n\"Person, \"\"Example\"\"\",\"Line one\nLine two\"\r\n", $csv);
+    }
+
+    public function testUnsupportedDataItemTypeIsRejected(): void
+    {
+        $this->accessLevel = ACCESS_LEVEL_SA;
+        $_GET = array('a' => 'export', 'dataItemType' => DATA_ITEM_LIST);
+        $this->assertCommonError(COMMONERROR_BADFIELDS, fn() => $this->ui(ExportUI::class)->handleRequest());
+    }
+
+    public static function readPermissions(): array
+    {
+        return array(
+            array(DATA_ITEM_COMPANY, 'companies.show'),
+            array('0' . DATA_ITEM_COMPANY, 'companies.show'),
+            array(DATA_ITEM_CONTACT, 'contacts.show'),
+            array(DATA_ITEM_JOBORDER, 'joborders.show')
+        );
+    }
+
+    #[DataProvider('readPermissions')]
+    public function testExportRequiresReadAccessToTheModule($dataItemType, $permission): void
+    {
+        $this->accessOverrides = array('export' => ACCESS_LEVEL_SA, $permission => ACCESS_LEVEL_DISABLED);
+        $_GET = array('a' => 'export', 'dataItemType' => $dataItemType);
+        $this->assertCommonError(COMMONERROR_PERMISSION, fn() => $this->export());
+
+        $this->accessOverrides[$permission] = ACCESS_LEVEL_READ;
+        self::assertCount(1, $this->export());
+    }
+
+    public static function emptySelections(): array
+    {
+        return array(array(array()), array(array('checked_' => 'on')),
+            array(array('checked_abc' => 'on')), array(array('checked_0' => 'on')));
+    }
+
+    #[DataProvider('emptySelections')]
+    public function testOnlySelectedWithoutValidSelectionIsRejected($selection): void
+    {
+        $this->accessLevel = ACCESS_LEVEL_SA;
+        $_GET = array('a' => 'export', 'dataItemType' => DATA_ITEM_COMPANY, 'onlySelected' => 'true') + $selection;
+        $this->assertCommonError(COMMONERROR_BADFIELDS, fn() => $this->export());
+    }
+
+    public function testOnlyExportAllIsUnrestricted(): void
+    {
+        $this->accessLevel = ACCESS_LEVEL_SA;
+        $_GET = array('a' => 'export', 'dataItemType' => DATA_ITEM_COMPANY);
+        self::assertStringNotContainsString('company_id IN', $this->export()[0]);
+
+        $_GET += array('onlySelected' => 'true', 'checked_42' => 'on', 'checked_abc' => 'on');
+        self::assertStringContainsString('company_id IN (42)', $this->export()[0]);
+    }
+
+    private function export(): array
+    {
+        $queries = array();
+        $this->db->method('getAllAssoc')->willReturnCallback(function ($sql) use (&$queries) {
+            $queries[] = $sql;
+            return array();
+        });
+        ob_start();
+        try
+        {
+            $this->ui(ExportUI::class)->handleRequest();
+        }
+        finally
+        {
+            ob_end_clean();
+        }
+        return $queries;
     }
 
     public function testAdministratorCanDispatchDataGridExport(): void
