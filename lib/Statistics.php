@@ -682,7 +682,7 @@ class Statistics
         
         $sql = sprintf(
             "SELECT
-                COUNT(candidate.candidate_id) AS totalCandidates
+                COUNT(DISTINCT candidate.candidate_id) AS totalCandidates
              FROM   
                 candidate
                 %s
@@ -700,7 +700,7 @@ class Statistics
             "SELECT
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s
@@ -723,7 +723,7 @@ class Statistics
             "SELECT
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s
@@ -746,7 +746,7 @@ class Statistics
             "SELECT
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s
@@ -756,7 +756,7 @@ class Statistics
                 ) AS numberOfCandidatesDisabled,
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s
@@ -779,7 +779,7 @@ class Statistics
             "SELECT
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s
@@ -789,7 +789,7 @@ class Statistics
                 ) AS numberOfCandidatesMale,
                 (
                     SELECT
-                        COUNT(candidate.candidate_id)
+                        COUNT(DISTINCT candidate.candidate_id)
                     FROM 
                         candidate
                         %s

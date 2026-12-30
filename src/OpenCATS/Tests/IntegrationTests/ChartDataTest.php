@@ -72,10 +72,22 @@ class ChartDataTest extends DatabaseTestCase
             $this->assertEquals(1, $statistics->getEEOReport('all', 'all')['rsGenderStatistics']['numberOfCandidatesFemale']);
             $this->assertEquals(1, $statistics->getEEOReport('all', 'placed')['rsGenderStatistics']['numberOfCandidatesMale']);
             $this->assertEquals(0, $statistics->getEEOReport('all', 'rejected')['rsGenderStatistics']['numberOfCandidatesMale']);
-            // Preserve the existing join multiplicity; tracked separately as an EEO defect.
-            $db->query("INSERT INTO joborder (joborder_id, title, status) VALUES (3, 'Second placement', 'Active')");
-            $db->query("INSERT INTO candidate_joborder (candidate_id, joborder_id, status) VALUES (1, 3, 800)");
-            $this->assertEquals(2, $statistics->getEEOReport('all', 'placed')['rsGenderStatistics']['numberOfCandidatesMale']);
+            // EEO reports count each candidate once per status across job orders.
+            $db->query("INSERT INTO joborder (joborder_id, title, status) VALUES (3, 'Second placement', 'Active'), (4, 'First rejection', 'Active'), (5, 'Second rejection', 'Active')");
+            $db->query("INSERT INTO candidate_joborder (candidate_id, joborder_id, status) VALUES (1, 3, 800), (1, 4, 650), (1, 5, 650)");
+            foreach (array('placed', 'rejected') as $status)
+            {
+                $eeo = $statistics->getEEOReport('all', $status);
+                $this->assertEquals(1, $eeo['rsTotalCandidates']['totalCandidates']);
+                $this->assertEquals(1, array_column($eeo['rsEthnicStatistics'], 'numberOfCandidates', 'EEOEthnicTypeID')[1]);
+                $this->assertEquals(1, array_column($eeo['rsVeteranStatistics'], 'numberOfCandidates', 'EEOVeteranTypeID')[1]);
+                $this->assertEquals(1, $eeo['rsGenderStatistics']['numberOfCandidatesMale']);
+                $this->assertEquals(1, $eeo['rsDisabledStatistics']['numberOfCandidatesDisabled']);
+            }
+            $db->query("INSERT INTO candidate_joborder (candidate_id, joborder_id, status) VALUES (2, 3, 800)");
+            $eeo = $statistics->getEEOReport('all', 'placed');
+            $this->assertEquals(2, $eeo['rsTotalCandidates']['totalCandidates']);
+            $this->assertEquals(2, array_column($eeo['rsEthnicStatistics'], 'numberOfCandidates', 'EEOEthnicTypeID')[1]);
             $report = $statistics->getJobOrderReport(1);
             $this->assertEquals(2, $report['pipeline']);
             $this->assertEquals(2, $report['submitted']);
