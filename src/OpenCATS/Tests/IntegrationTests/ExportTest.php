@@ -13,7 +13,7 @@ class ExportTest extends DatabaseTestCase
         $session = new class {
             public $accessLevel = ACCESS_LEVEL_SA;
 
-            public function getAccessLevel($permission)
+            public function getAccessLevel()
             {
                 return $this->accessLevel;
             }

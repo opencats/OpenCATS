@@ -64,7 +64,7 @@ class ExportUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Invalid data item type.');
         }
 
-        $dataItemType = $_GET['dataItemType'];
+        $dataItemType = (int) $_GET['dataItemType'];
 
         $exportableTypes = array(
             DATA_ITEM_CANDIDATE, DATA_ITEM_COMPANY, DATA_ITEM_CONTACT, DATA_ITEM_JOBORDER
@@ -74,9 +74,21 @@ class ExportUI extends UserInterface
             CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Unsupported data item type.');
         }
 
+        $readPermissions = array(
+            DATA_ITEM_COMPANY  => 'companies.show',
+            DATA_ITEM_CONTACT  => 'contacts.show',
+            DATA_ITEM_JOBORDER => 'joborders.show'
+        );
+        if (isset($readPermissions[$dataItemType]) &&
+            $this->getUserAccessLevel($readPermissions[$dataItemType]) < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
+        }
+
         /* Are we in "Only Selected" mode? */
         if ($this->isChecked('onlySelected', $_GET))
         {
+            $IDs = array();
             foreach ($_GET as $key => $value)
             {
                 if (!strstr($key, 'checked_'))
@@ -84,7 +96,17 @@ class ExportUI extends UserInterface
                     continue;
                 }
 
-                $IDs[] = str_replace('checked_', '', $key);
+                $ID = str_replace('checked_', '', $key);
+                if (ctype_digit($ID) && (int) $ID > 0)
+                {
+                    $IDs[] = $ID;
+                }
+            }
+
+            /* An empty list means "All Records" to getExport(). */
+            if (empty($IDs))
+            {
+                CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'You must select at least one item for export.');
             }
         }
         else
