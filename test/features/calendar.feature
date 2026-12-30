@@ -144,10 +144,12 @@ Feature: Calendar
     Then Calendar view "calendarDay" should have "3" events
     When I uncheck "hideNonPublic"
     Then Calendar view "calendarDay" should have "2" events
-    When I press "Logout"
+    When I press "Logout" and wait for navigation
+    And I should be on "/index.php?m=login"
     And I login as "testerRead" "opencats-test-security-903"
     And I am on "/index.php?m=calendar&view=DAYVIEW&year=2030&month=6&day=12"
-    Then Calendar view "calendarDay" should have "3" events
+    Then I should see "Read Only" in the "#topRight" element
+    And Calendar view "calendarDay" should have "3" events
     When I click on the element "#calendarDay .calendarEntry"
     Then Calendar panel "viewEventTD" should be "visible"
     And I should not see "Edit Event"

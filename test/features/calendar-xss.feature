@@ -46,15 +46,18 @@ Feature: Calendar stored text stays inert at HTML output boundaries
     And Calendar "#viewEventTitle" displays the literal "title" probe
     And Calendar "#viewEventDescription" displays the literal "description" probe
     When the Calendar probe is saved twice without changing its text
-    And I press "Logout"
+    And I press "Logout" and wait for navigation
+    And I should be on "/index.php?m=login"
     And I am authenticated as "Administrator"
     And I open the stored Calendar probe
     Then Calendar "#viewEventTitle" displays the literal "title" probe
     And Calendar "#viewEventDescription" displays the literal "description" probe
-    When I press "Logout"
+    When I press "Logout" and wait for navigation
+    And I should be on "/index.php?m=login"
     And I login as "testerRead" "opencats-test-security-903"
     And I open the stored Calendar probe
-    Then Calendar contains no executable probe markup
+    Then I should see "Read Only" in the "#topRight" element
+    And Calendar contains no executable probe markup
     And I should not see "Edit Event"
     And I should not see "Add Event"
 
