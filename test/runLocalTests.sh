@@ -155,7 +155,7 @@ echo
 echo "Starting Docker test environment..."
 
 docker compose -f "${COMPOSE_FILE}" \
-    up -d
+    up -d --wait --wait-timeout 120
 
 echo
 docker compose -f "${COMPOSE_FILE}" ps
