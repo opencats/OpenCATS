@@ -32,7 +32,10 @@ define('PARSING_ENABLED', false);
 /* If you have an SSL compatible server, you can enable SSL for all of CATS. */
 define('SSL_ENABLED', false);
 
-/* Text parser settings. Remember to use double backslashes (\) to represent
+/* Configure custom parser executables here. Use trusted executables installed
+ * by the host administrator. The web installer can enable or disable them.
+ * External parser execution requires PHP's proc_open function.
+ * Remember to use double backslashes (\) to represent
  * one backslash (\). On Windows, installing in C:\antiword\ is
  * recomended, in which case you should set ANTIWORD_PATH (below) to
  * 'C:\\antiword\\antiword.exe'. Windows Antiword will have problems locating
@@ -175,8 +178,7 @@ define('DEMO_PASSWORD',  'john99');
  */
 define('MAIL_MAILER', 3);
 
-/* Sendmail Settings. You don't need to worry about this unless MAIL_MAILER
- * is set to 2.
+/* Set the trusted Sendmail executable here when using MAIL_MAILER mode 2.
  */
 define('MAIL_SENDMAIL_PATH', "/usr/sbin/sendmail");
 
@@ -184,13 +186,13 @@ define('MAIL_SENDMAIL_PATH', "/usr/sbin/sendmail");
  * set to 3. If your server requires authentication, set MAIL_SMTP_AUTH to
  * true and configure MAIL_SMTP_USER and MAIL_SMTP_PASS.
  */
-define('MAIL_SMTP_HOST', "mailpit");
-define('MAIL_SMTP_PORT', 1025);
-define('MAIL_SMTP_AUTH', false);
-define('MAIL_SMTP_USER', "");
-define('MAIL_SMTP_PASS', "");
+define('MAIL_SMTP_HOST', "localhost");
+define('MAIL_SMTP_PORT', 587);
+define('MAIL_SMTP_AUTH', true);
+define('MAIL_SMTP_USER', "user");
+define('MAIL_SMTP_PASS', "password");
 //Options: '', 'ssl' or 'tls'
-define('MAIL_SMTP_SECURE', "");
+define('MAIL_SMTP_SECURE', "tls");
 
 /* Event reminder E-Mail Template. */
 $GLOBALS['eventReminderEmail'] = <<<EOF
