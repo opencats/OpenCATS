@@ -134,7 +134,7 @@ class CareersUI extends UserInterface
 
                 if ($isRegistrationEnabled)
                 {
-                    unset($_SESSION['careerPortalCandidateID']);
+                    unset($_SESSION['careerPortalCandidateID'], $_SESSION['careerPortalStagedUploads']);
                     session_regenerate_id(true);
                 }
                 break;
@@ -389,7 +389,7 @@ class CareersUI extends UserInterface
                 country: $country
             );
 
-            $uploadResume = FileUtility::getUploadFileFromPost('careerportaladd', 'file');
+            $uploadResume = $this->stagePortalUpload('file');
             if ($uploadResume !== false)
             {
                 $uploadPath = FileUtility::getUploadFilePath('careerportaladd', $uploadResume);
@@ -404,6 +404,10 @@ class CareersUI extends UserInterface
                     $attachmentCreator->createFromFile(DATA_ITEM_CANDIDATE, $candidate['candidateID'],
                         $uploadPath, false, '', true, true
                     );
+                    if (!$attachmentCreator->isError())
+                    {
+                        unset($_SESSION['careerPortalStagedUploads'][$uploadResume]);
+                    }
                 }
             }
 
@@ -551,7 +555,7 @@ class CareersUI extends UserInterface
             if (isset($_POST[$id='applyToJobSubAction']) && strlen($subAction = $_POST[$id]))
             {
                 // Check if a file has been uploaded, if so populate the contents textarea
-                if (($uploadFile = FileUtility::getUploadFileFromPost('careerportaladd', 'resumeFile')) !== false)
+                if (($uploadFile = $this->stagePortalUpload('resumeFile')) !== false)
                 {
                     $uploadFilePath = FileUtility::getUploadFilePath('careerportaladd', $uploadFile);
 
@@ -898,8 +902,8 @@ class CareersUI extends UserInterface
             /* Force integer */
             $jobID = $jobID * 1;
 
-            $jobOrderData = $jobOrders->get($jobID);
-            if (!isset($jobOrderData['public']) || $jobOrderData['public'] == 0)
+            $jobOrderData = $this->getPublicVacancy($jobOrders, $rs, $jobID);
+            if ($jobOrderData === false)
             {
                 echo '<html><body>This position is no longer available.  Please wait while we direct you to the job list...<script>setTimeout("document.location.href=\'?m=careers&&p=showAll\';", 1500);</script></body></html>';
                 die ();
@@ -1092,10 +1096,29 @@ class CareersUI extends UserInterface
         $candidate = $candidates->get($candidateID);
         if (empty($candidate['candidateID']))
         {
-            unset($_SESSION['careerPortalCandidateID']);
+            unset($_SESSION['careerPortalCandidateID'], $_SESSION['careerPortalStagedUploads']);
             return false;
         }
         return $candidate;
+    }
+
+    private function stagePortalUpload($field)
+    {
+        $name = FileUtility::getUploadFileFromPost('careerportaladd', $field);
+        if ($name !== false)
+        {
+            $_SESSION['careerPortalStagedUploads'][$name] = true;
+        }
+        return $name;
+    }
+
+    private function getOwnedPortalUploadPath($name)
+    {
+        if (!is_string($name) || !isset($_SESSION['careerPortalStagedUploads'][$name]))
+        {
+            return false;
+        }
+        return FileUtility::getUploadFilePath('careerportaladd', $name);
     }
 
     private function getPublicVacancy($jobOrders, $publicJobOrders, $jobID)
@@ -1148,6 +1171,7 @@ class CareersUI extends UserInterface
         }
 
         session_regenerate_id(true);
+        unset($_SESSION['careerPortalStagedUploads']);
         $_SESSION['careerPortalCandidateID'] = (int) $candidate['candidateID'];
         return true;
     }
@@ -1768,7 +1792,7 @@ class CareersUI extends UserInterface
         /* Upload resume (with questionnaire) */
         else if (isset($_POST['file']) && !empty($_POST['file']))
         {
-            $newFilePath = FileUtility::getUploadFilePath('careerportaladd', $_POST['file']);
+            $newFilePath = $this->getOwnedPortalUploadPath($_POST['file']);
 
             if ($newFilePath !== false)
             {
@@ -1782,6 +1806,8 @@ class CareersUI extends UserInterface
                     CommonErrors::fatal(COMMONERROR_FILEERROR, $this, $attachmentCreator->getError());
                     return;
                 }
+
+                unset($_SESSION['careerPortalStagedUploads'][$_POST['file']]);
 
                 $duplicatesOccurred = $attachmentCreator->duplicatesOccurred();
 
@@ -2035,7 +2061,7 @@ class CareersUI extends UserInterface
             $appendHiddenTag($name, $value);
         }
 
-        if (($uploadFile = FileUtility::getUploadFileFromPost('careerportaladd', 'file')) !== false)
+        if (($uploadFile = $this->stagePortalUpload('file')) !== false)
         {
             $fileFieldName = 'file';
             if ($isValidName($fileFieldName))

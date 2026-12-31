@@ -116,6 +116,7 @@ class SettingsUI extends UserInterface
         }
         $tags = new Tags();
         $arr = $tags->add((isset($_POST['tag_parent_id'])?$_POST['tag_parent_id']:null),$_POST['tag_title'], "-");
+        $tagTitle = htmlspecialchars((string) $arr['tag_title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING);
         if (isset($_POST['tag_parent_id']))
         {
 	        printf('
@@ -123,7 +124,7 @@ class SettingsUI extends UserInterface
 					<a href="javascript:;" onclick="doDelete(%d);"><img src="images/actions/delete.gif" /></a>
 					<div id="id_tag_%d"><a href="javascript:;" onclick="editTag(%d);">%s</a><div></div></div>
 				</li>',
-	        $arr['id'],$arr['id'],$arr['id'],$arr['id'],$arr['tag_title']);
+	        $arr['id'],$arr['id'],$arr['id'],$arr['id'],$tagTitle);
         }else
         {
 	        printf('
@@ -140,7 +141,7 @@ class SettingsUI extends UserInterface
 						</li>
 					</ul>
 				</li>',
-	        $arr['id'],$arr['id'],$arr['tag_title'], CATSUtility::getIndexName(), $arr['id']);        	
+	        $arr['id'],$arr['id'],$tagTitle, CATSUtility::getIndexName(), $arr['id']);
         }
         
         
@@ -1587,8 +1588,22 @@ class SettingsUI extends UserInterface
      */
     private function previewPage()
     {
-        $previewPage = $_GET['url'];
-        $previewMessage = $_GET['message'];
+        $previewPage = $_GET['url'] ?? '';
+        /* Browsers discard leading and trailing ASCII space and control
+         * characters before resolving a frame URL. Validate that same value. */
+        if (!is_string($previewPage) ||
+            trim($previewPage, " \t\n\r\0\x0B") !== $previewPage ||
+            preg_match('/[\x00-\x1f\x7f]/', $previewPage) ||
+            str_starts_with($previewPage, '//') ||
+            str_contains($previewPage, '\\') ||
+            parse_url($previewPage) === false ||
+            parse_url($previewPage, PHP_URL_SCHEME) !== null ||
+            parse_url($previewPage, PHP_URL_HOST) !== null)
+        {
+            CommonErrors::fatal(COMMONERROR_BADFIELDS, $this, 'Invalid preview URL.');
+            return;
+        }
+        $previewMessage = $_GET['message'] ?? '';
         $this->_template->assign('previewPage', $previewPage);
         $this->_template->assign('previewMessage', $previewMessage);
         $this->_template->display('./modules/settings/PreviewPage.tpl');

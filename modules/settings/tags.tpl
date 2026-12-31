@@ -114,7 +114,10 @@ function editTag(id){
 	}
 
 	$(el).find("a").hide();
-	$(el).find("div").html('<form method="post" action="<?= CATSUtility::getIndexName() ?>?m=settings&amp;a=ajax_tags_upd"><input type="hidden" name="tag_id" value="' + id + '" /><input type="text" name="tag_title" value="'+$(el).find('a').html()+'" /> <input type="button" value="save" onclick="doSave(this.form);" /></form>');
+	var form = $('<form method="post" action="<?= CATSUtility::getIndexName() ?>?m=settings&amp;a=ajax_tags_upd"><input type="hidden" name="tag_id" /><input type="text" name="tag_title" /> <input type="button" value="save" onclick="doSave(this.form);" /></form>');
+	form.find('[name="tag_id"]').val(id);
+	form.find('[name="tag_title"]').val($(el).find('a').text());
+	$(el).find("div").empty().append(form);
 	lastEdited = el;
 }
 -->
@@ -159,12 +162,12 @@ function editTag(id){
 												}
 											
 											?>
-											<li id="id_li_tag_<?= $data['tag_id'] ?>"><a href="javascript:;" onclick="doDelete(<?= $tag_parent_id ?>);"><img src="images/actions/delete.gif"/></a> <?= $data['tag_title'] ?><ul>
+												<li id="id_li_tag_<?= $data['tag_id'] ?>"><a href="javascript:;" onclick="doDelete(<?= $tag_parent_id ?>);"><img src="images/actions/delete.gif"/></a> <?= htmlspecialchars((string) $data['tag_title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING) ?><ul>
 											<?php } else {  ?>
 											<li id="id_li_tag_<?= $data['tag_id'] ?>">
 												<a href="javascript:;" onclick="doDelete(<?= $data['tag_id'] ?>);"><img src="images/actions/delete.gif" /></a>
 												<div id="id_tag_<?= $data['tag_id'] ?>">
-													<a href="javascript:;" onclick="editTag(<?= $data['tag_id'] ?>);"><?= $data['tag_title'] ?></a><div></div>
+													<a href="javascript:;" onclick="editTag(<?= $data['tag_id'] ?>);"><?= htmlspecialchars((string) $data['tag_title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING) ?></a><div></div>
 												</div>
 											</li>
 										<?php } }?>

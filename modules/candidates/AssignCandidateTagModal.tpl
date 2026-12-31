@@ -13,7 +13,7 @@
                 //global $i;
                 foreach($data as $k => $v){
                     if ($v['tag_parent_id'] == $id){
-                        ?><li><input type="checkbox" name="candidate_tags[]" id="checkbox<?= $i ?>" value="<?= $v['tag_id'] ?>" <?= in_array($v['tag_id'], $assignedTags)?'checked="checked"':''; ?> class="form-check-input"><label for="checkbox<?= $i++ ?>" class="form-label small mb-1"><?= $v['tag_title'] ?></label></li><?php
+                        ?><li><input type="checkbox" name="candidate_tags[]" id="checkbox<?= $i ?>" value="<?= $v['tag_id'] ?>" <?= in_array($v['tag_id'], $assignedTags)?'checked="checked"':''; ?> class="form-check-input"><label for="checkbox<?= $i++ ?>" class="form-label small mb-1"><?= htmlspecialchars((string) $v['tag_title'], ENT_QUOTES | ENT_SUBSTITUTE, HTML_ENCODING) ?></label></li><?php
                         echo "\n<ul>" ;
                         drw($data, $v['tag_id'],$assignedTags);
                         echo "\n</ul>";

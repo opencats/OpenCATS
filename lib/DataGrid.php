@@ -221,6 +221,62 @@ class DataGrid
      */
     public static function get($indentifier, $parameters, $misc = 0)
     {
+        if (!is_string($indentifier) || count(explode(':', $indentifier)) > 3)
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
+        $identifierParts = explode(':', $indentifier);
+        if (isset($identifierParts[2]))
+        {
+            $decodedMisc = json_decode($identifierParts[2], true);
+            if ((!is_int($decodedMisc) && !is_string($decodedMisc)) ||
+                filter_var($decodedMisc, FILTER_VALIDATE_INT) === false ||
+                (int) $decodedMisc <= 0 || $misc != 0)
+            {
+                throw new InvalidArgumentException('Invalid data grid request.');
+            }
+            $misc = $decodedMisc;
+        }
+        $gridName = $identifierParts[0] . ':' . ($identifierParts[1] ?? '');
+        $grids = array(
+            'home:ImportantPipelineDashboard' => null,
+            'home:CallsDataGrid' => null,
+            'activity:ActivityDataGrid' => null,
+            'lists:ListsDataGrid' => 'lists',
+            'candidates:candidatesListByViewDataGrid' => 'candidates.list',
+            'candidates:candidatesSavedListByViewDataGrid' => 'candidates.list',
+            'companies:CompaniesListByViewDataGrid' => 'companies.list',
+            'companies:companiesSavedListByViewDataGrid' => 'companies.list',
+            'contacts:ContactsListByViewDataGrid' => 'contacts.list',
+            'contacts:contactSavedListByViewDataGrid' => 'contacts.list',
+            'joborders:JobOrdersListByViewDataGrid' => 'joborders.list',
+            'joborders:joborderSavedListByViewDataGrid' => 'joborders.list'
+        );
+        if (!array_key_exists($gridName, $grids) ||
+            !is_array($parameters) || !isset($_SESSION['CATS']))
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
+        if (method_exists($_SESSION['CATS'], 'hasUserCategory') &&
+            $_SESSION['CATS']->hasUserCategory('careerportal'))
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
+        $permission = $grids[$gridName];
+        if ($permission !== null &&
+            $_SESSION['CATS']->getAccessLevel($permission) < ACCESS_LEVEL_READ)
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
+        $isSavedList = strpos($gridName, 'SavedListByViewDataGrid') !== false;
+        if ($isSavedList && (!is_scalar($misc) || filter_var($misc, FILTER_VALIDATE_INT) === false || (int) $misc <= 0))
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
+        if (!$isSavedList && $misc != 0)
+        {
+            throw new InvalidArgumentException('Invalid data grid request.');
+        }
         /* This deals with loading a datagrid that was selected by use of the action / export box. */
         if (isset($_REQUEST['dynamicArgument' . md5($indentifier)]))
         {
@@ -263,22 +319,14 @@ class DataGrid
         }
         
         /* Split function parameter into module name and function name. */
-        $indentifierParts = explode(':', $indentifier, 3);
+        $module = $identifierParts[0];
+        $class = $identifierParts[1];
+        include_once (LEGACY_ROOT . '/modules/' . $module . '/dataGrids.php');
 
-        $module = preg_replace("[^A-Za-z0-9]", "", $indentifierParts[0]);
-        $class = preg_replace("[^A-Za-z0-9]", "", $indentifierParts[1]);
-
-        if (isset($indentifierParts[2]))
+        if (!is_subclass_of($class, self::class))
         {
-            $misc = json_decode($indentifierParts[2], true);
+            throw new InvalidArgumentException('Invalid data grid request.');
         }
-
-        if (!file_exists(sprintf('modules/%s/dataGrids.php', $module)))
-        {
-            trigger_error('No datagrid named: '.$indentifier);
-        }
-
-        include_once (sprintf('modules/%s/dataGrids.php', $module));
 
         $dg = new $class($parameters, $misc);
 
@@ -293,7 +341,7 @@ class DataGrid
      */
     public static function getFromRequest()
     {
-        if (!isset($_REQUEST['i']) || $_REQUEST['i'] === '')
+        if (!isset($_REQUEST['i']) || !is_string($_REQUEST['i']) || $_REQUEST['i'] === '')
         {
             trigger_error('getFromRequest datagrid failed : no request variables i set.');
             return null;
@@ -304,15 +352,21 @@ class DataGrid
 
         if (isset($_REQUEST['p']))
         {
+            if (!is_string($_REQUEST['p'])) return null;
             $decoded = json_decode($_REQUEST['p'], true);
 
-            if (is_array($decoded))
-            {
-                $parameters = $decoded;
-            }
+            if (!is_array($decoded)) return null;
+            $parameters = $decoded;
         }
 
-        return self::get($indentifier, $parameters);
+        try
+        {
+            return self::get($indentifier, $parameters);
+        }
+        catch (InvalidArgumentException $exception)
+        {
+            return null;
+        }
     }
     
     public function getInstanceName(){
@@ -393,7 +447,14 @@ class DataGrid
          /* Allow _GET to override the supplied parameters array */
          if (isset($_GET['parameters' . $this->_instanceName]))
          {
-             $this->_parameters = json_decode($_GET['parameters' . $this->_instanceName], true);
+             $encodedParameters = $_GET['parameters' . $this->_instanceName];
+             $decodedParameters = is_string($encodedParameters)
+                 ? json_decode($encodedParameters, true) : null;
+             if (!is_array($decodedParameters))
+             {
+                 throw new InvalidArgumentException('Invalid data grid request.');
+             }
+             $this->_parameters = $decodedParameters;
          }
          else
          {
@@ -403,6 +464,10 @@ class DataGrid
          /* Allow _GET['dynamicArgument'.instance] to override <dynamic> */
          if (isset($_GET['dynamicArgument' . $this->_instanceName]))
          {
+            if (!is_scalar($_GET['dynamicArgument' . $this->_instanceName]))
+            {
+                throw new InvalidArgumentException('Invalid data grid request.');
+            }
             foreach ($this->_parameters as $index => $data)
             {
                 if ($data === '<dynamic>')
@@ -2858,30 +2923,20 @@ class DataGrid
     {
         if (isset($_REQUEST['unrelatedRequestString']))
         {
-            return $_REQUEST['unrelatedRequestString'];
+            if (!is_string($_REQUEST['unrelatedRequestString']))
+            {
+                return '';
+            }
+            parse_str($_REQUEST['unrelatedRequestString'], $getVars);
         }
         else
         {
             $getVars = $_GET;
-            if (isset($getVars['parameters' . $this->_instanceName]))
-            {
-                unset($getVars['parameters' . $this->_instanceName]);
-            }
-
-            if (isset($getVars['dynamicArgument' . $this->_instanceName]))
-            {
-                unset($getVars['dynamicArgument' . $this->_instanceName]);
-            }
-
-            $getStrings = array();
-
-            foreach ($getVars as $index => $data)
-            {
-                $getStrings[] = urlencode($index) . '=' . urlencode($data);
-            }
-
-            return implode('&', $getStrings);
         }
+        unset($getVars['parameters' . $this->_instanceName],
+              $getVars['dynamicArgument' . $this->_instanceName],
+              $getVars['unrelatedRequestString']);
+        return http_build_query($getVars, '', '&', PHP_QUERY_RFC3986);
     }
 
     /**
@@ -2918,7 +2973,7 @@ class DataGrid
             return sprintf(
                 '<a href="%s?%s" style="%s%s" onclick="%s" %s %s>',
                 CATSUtility::getIndexName(),
-                $requestString,
+                htmlspecialchars($requestString, ENT_QUOTES, 'UTF-8'),
                 $this->globalStyle,
                 $style,
                 $javascript,

@@ -78,4 +78,77 @@ class SettingsTagAuthorizationTest extends AuthorizationTestCase
         self::assertCount(1, $this->queries);
         self::assertStringStartsWith($verb, $this->queries[0]);
     }
+
+    public function testNewTagTitleIsEscapedInImmediateResponse(): void
+    {
+        $this->accessOverrides['settings.tags'] = ACCESS_LEVEL_SA;
+        $_GET['a'] = 'ajax_tags_add';
+        $_POST['tag_title'] = '<img src=x onerror=alert(1)>';
+        ob_start();
+        try
+        {
+            $this->ui(SettingsUI::class)->handleRequest();
+            $html = ob_get_contents();
+        }
+        finally
+        {
+            ob_end_clean();
+        }
+        self::assertStringContainsString('&lt;img', $html);
+        self::assertStringNotContainsString('<img src=x', $html);
+    }
+
+    public static function unsafePreviewUrls(): array
+    {
+        return array(
+            'script scheme' => array('javascript:alert(1)'),
+            'leading space and script scheme' => array(' javascript:alert(1)'),
+            'leading spaces and external scheme' => array('  https://example.test/'),
+            'leading spaces and protocol relative' => array('  //example.test/'),
+            'protocol relative' => array('//example.test/'),
+            'backslash normalisation' => array('/\\example.test/'),
+            'tab normalisation' => array("\tjavascript:alert(1)"),
+            'trailing space' => array('index.php?m=candidates '),
+            'data scheme' => array('data:text/html,test'),
+            'URL as array' => array(array('index.php'))
+        );
+    }
+
+    #[DataProvider('unsafePreviewUrls')]
+    public function testPreviewRejectsUnsafeUrls($url): void
+    {
+        $_GET = array('a' => 'previewPage', 'url' => $url, 'message' => 'Preview');
+        $_POST = array();
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $this->assertCommonError(COMMONERROR_BADFIELDS,
+            fn() => $this->ui(SettingsUI::class)->handleRequest());
+    }
+
+    public static function sameOriginPreviewUrls(): array
+    {
+        return array(
+            'root relative' => array('/index.php?m=candidates'),
+            'path relative' => array('index.php?m=candidates'),
+            'query relative' => array('?m=candidates'),
+            'parent relative' => array('../index.php?m=candidates')
+        );
+    }
+
+    #[DataProvider('sameOriginPreviewUrls')]
+    public function testPreviewPreservesSameOriginUrls($url): void
+    {
+        $_GET = array('a' => 'previewPage', 'url' => $url, 'message' => 'Preview');
+        $_POST = array();
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $assigned = array();
+        $template = $this->createMock(Template::class);
+        $template->method('assign')->willReturnCallback(function ($name, $value) use (&$assigned) {
+            $assigned[$name] = $value;
+        });
+        $template->expects(self::once())->method('display')->with('./modules/settings/PreviewPage.tpl');
+        $ui = $this->ui(SettingsUI::class);
+        (new ReflectionProperty(UserInterface::class, '_template'))->setValue($ui, $template);
+        $ui->handleRequest();
+        self::assertSame($url, $assigned['previewPage']);
+    }
 }

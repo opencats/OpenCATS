@@ -145,6 +145,11 @@ class ExportUI extends UserInterface
     public function onExportByDataGrid()
     {
         $dataGrid = DataGrid::getFromRequest();
+        if ($dataGrid === null)
+        {
+            $this->fatal('Invalid data grid.');
+            return;
+        }
 
         $dataGrid->drawCSV();
     }

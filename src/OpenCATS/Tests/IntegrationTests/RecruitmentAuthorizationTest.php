@@ -40,7 +40,8 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
         // Report legacy grid deprecations to PHPUnit just as an in-process test would.
         foreach (explode("\n", rtrim($errors)) as $diagnostic)
         {
-            if (str_starts_with($diagnostic, 'PHP Deprecated:  Creation of dynamic property ActivityDataGrid::$'))
+            if (str_starts_with($diagnostic, 'PHP Deprecated:  Creation of dynamic property ActivityDataGrid::$') ||
+                str_starts_with($diagnostic, 'PHP Deprecated:  Creation of dynamic property candidatesListByViewDataGrid::$'))
             {
                 trigger_error($diagnostic, E_USER_DEPRECATED);
                 continue;
@@ -97,6 +98,31 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
             self::assertStringNotContainsString('HiddenPerson', $this->request($get, router: true));
             self::assertStringContainsString('HiddenPerson', $this->request($get, [], ['candidates.hidden' => 400]));
         }
+    }
+
+    public function testGridAjaxRejectsForeignModuleAndUnlistedClass(): void
+    {
+        $parameters = json_encode(array('rangeStart' => 0, 'maxResults' => 15,
+            'filterVisible' => false), JSON_THROW_ON_ERROR);
+        $grid = array('f' => 'getDataGridPager', 'i' => 'candidates:candidatesListByViewDataGrid',
+            'p' => $parameters);
+        foreach (array('GET', 'POST') as $method)
+        {
+            $get = $method === 'GET' ? $grid : array('f' => 'getDataGridPager');
+            $post = $method === 'POST' ? $grid : array();
+            $denied = $this->request($get, $post, array('candidates.list' => 0), router: true);
+            self::assertStringContainsString('<errorcode>-1</errorcode>', $denied);
+            self::assertStringNotContainsString('SamplePerson', $denied);
+            $invalid = $grid;
+            $invalid['i'] = 'candidates:SplFileObject';
+            $invalidResponse = $this->request($method === 'GET' ? $invalid : array('f' => 'getDataGridPager'),
+                $method === 'POST' ? $invalid : array(), router: true);
+            self::assertStringContainsString('<errorcode>-1</errorcode>', $invalidResponse);
+        }
+        $malformed = $grid;
+        $malformed['parameterscandidates:candidatesListByViewDataGrid'] = 'null';
+        $response = $this->request($malformed, router: true);
+        self::assertStringContainsString('<errorcode>-1</errorcode>', $response);
     }
 
     public function testSessionRevalidation(): void

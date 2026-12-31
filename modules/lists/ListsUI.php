@@ -242,6 +242,11 @@ class ListsUI extends UserInterface
         }
 
         $dataGrid = DataGrid::getFromRequest();
+        if ($dataGrid === null)
+        {
+            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid data grid.');
+            return;
+        }
 
         $dataItemIDArray = $dataGrid->getExportIDs();
 
@@ -320,6 +325,11 @@ class ListsUI extends UserInterface
         }
 
         $dataGrid = DataGrid::getFromRequest();
+        if ($dataGrid === null)
+        {
+            CommonErrors::fatalModal(COMMONERROR_BADINDEX, $this, 'Invalid data grid.');
+            return;
+        }
 
         $dataItemIDArray = $dataGrid->getExportIDs();
 

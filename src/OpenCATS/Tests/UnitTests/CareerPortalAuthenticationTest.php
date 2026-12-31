@@ -269,11 +269,13 @@ class CareerPortalAuthenticationTest extends TestCase
     public function testLogoutClearsOnlyCandidateStateAndRotatesSession(): void
     {
         $_SESSION['careerPortalCandidateID'] = 7;
+        $_SESSION['careerPortalStagedUploads']['resume.txt'] = true;
         $_POST = array('pa' => 'logout');
         $_GET['p'] = 'showAll';
         $oldID = session_id();
         $this->invoke('careersPage');
         self::assertArrayNotHasKey('careerPortalCandidateID', $_SESSION);
+        self::assertArrayNotHasKey('careerPortalStagedUploads', $_SESSION);
         self::assertSame('retained', $_SESSION['unrelated']);
         self::assertNotSame($oldID, session_id());
         $this->assertNoCandidateLookup();
@@ -442,6 +444,48 @@ class CareerPortalAuthenticationTest extends TestCase
         self::assertArrayNotHasKey('careerPortalCaptcha', $_SESSION);
     }
 
+    #[DataProvider('unavailableDetailStates')]
+    public function testPublicDetailRejectsUnlistedVacancy($state): void
+    {
+        $this->vacancyState = $state;
+        $jobs = new JobOrders();
+        $listed = $state === 'private' ? array(array('jobOrderID' => 42)) : array();
+        $result = (new ReflectionMethod(CareersUI::class, 'getPublicVacancy'))
+            ->invoke($this->ui, $jobs, $listed, '42');
+        self::assertFalse($result);
+    }
+
+    public static function unavailableDetailStates(): array
+    {
+        return array(array('missing'), array('private'), array('hidden'), array('status excluded'));
+    }
+
+    public function testStagedResumeRequiresCurrentApplicantSession(): void
+    {
+        $method = new ReflectionMethod(CareersUI::class, 'getOwnedPortalUploadPath');
+        $checkout = getcwd();
+        $fixture = sys_get_temp_dir() . '/opencats-portal-owner-' . bin2hex(random_bytes(8));
+        mkdir($fixture . '/upload/careerportaladd', 0700, true);
+        file_put_contents($fixture . '/upload/careerportaladd/resume.txt', 'Session A resume');
+        chdir($fixture);
+        try
+        {
+            $_SESSION['careerPortalStagedUploads']['resume.txt'] = true;
+            self::assertSame('upload/careerportaladd/resume.txt',
+                $method->invoke($this->ui, 'resume.txt'));
+            unset($_SESSION['careerPortalStagedUploads']);
+            self::assertFalse($method->invoke($this->ui, 'resume.txt'));
+        }
+        finally
+        {
+            chdir($checkout);
+            unlink($fixture . '/upload/careerportaladd/resume.txt');
+            rmdir($fixture . '/upload/careerportaladd');
+            rmdir($fixture . '/upload');
+            rmdir($fixture);
+        }
+    }
+
     public static function eligibleApplications(): iterable
     {
         yield 'new candidate' => array(false, false);
@@ -484,6 +528,7 @@ class CareerPortalAuthenticationTest extends TestCase
         symlink($checkout . '/lib', $fixture . '/lib');
         file_put_contents($fixture . '/upload/careerportaladd/resume.txt', 'Applicant resume fixture.');
         $_POST['file'] = 'resume.txt';
+        $_SESSION['careerPortalStagedUploads']['resume.txt'] = true;
 
         chdir($fixture);
         try

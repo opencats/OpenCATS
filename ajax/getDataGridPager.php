@@ -25,11 +25,26 @@ if (!isset($_REQUEST['p']) ||
 }
 
 $indentifier = $_REQUEST['i'];
+if (!is_string($indentifier) || !is_string($_REQUEST['p']))
+{
+    $interface->outputXMLErrorPage(-1, 'Invalid input.');
+    die();
+}
 $parameters = json_decode($_REQUEST['p'],true);
+if (!is_array($parameters))
+{
+    $interface->outputXMLErrorPage(-1, 'Invalid input.');
+    die();
+}
 
 /* Handle dynamicArgument if it is set. */
 if (isset($_REQUEST['dynamicArgument']))
 {
+    if (!is_scalar($_REQUEST['dynamicArgument']))
+    {
+        $interface->outputXMLErrorPage(-1, 'Invalid input.');
+        die();
+    }
     foreach ($parameters as $index => $data)
     {
         if ($data === '<dynamic>')
@@ -39,7 +54,15 @@ if (isset($_REQUEST['dynamicArgument']))
     }
 }
 
-$dataGrid = DataGrid::get($indentifier, $parameters);
+try
+{
+    $dataGrid = DataGrid::get($indentifier, $parameters);
+}
+catch (InvalidArgumentException $exception)
+{
+    $interface->outputXMLErrorPage(-1, 'Invalid input.');
+    die();
+}
 
 $dataGrid->draw(true);
 $dataGrid->drawUpdatedNavigation(true);
