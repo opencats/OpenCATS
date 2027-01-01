@@ -26,11 +26,11 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
             VALUES (9101,9101,100),(9101,9102,100),(9102,9101,100)");
     }
 
-    private function request(array $get, array $post = [], array $acl = [], bool $loggedIn = true, bool $router = false, ?string $stage = null): string
+    private function request(array $get, array $post = [], array $acl = [], bool $loggedIn = true, bool $router = false, ?string $stage = null, int $timeZoneOffset = 0): string
     {
         $process = proc_open([PHP_BINARY, __DIR__ . '/../Support/runSecurityRequest.php'],
             [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
-        fwrite($pipes[0], json_encode(compact('get', 'post', 'acl', 'loggedIn', 'router', 'stage'), JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(compact('get', 'post', 'acl', 'loggedIn', 'router', 'stage', 'timeZoneOffset'), JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $body = stream_get_contents($pipes[1]);
         $errors = stream_get_contents($pipes[2]);
@@ -481,5 +481,43 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
         $body = $this->request($get, [], ['contacts.show' => 0, 'candidates.show' => 0]);
         self::assertStringNotContainsString('CandidateNote', $body);
         self::assertStringNotContainsString('ContactNote', $body);
+    }
+
+    public function testActivitiesCanBeBrowsedByDateInTheUsersTimeZone(): void
+    {
+        global $mySQLConnection;
+        $get = ['m' => 'activity', 'a' => 'viewByDate', 'getback' => 'getback',
+            'startMonth' => '1', 'startDay' => '31', 'startYear' => '2026',
+            'endMonth' => '1', 'endDay' => '31', 'endYear' => '2026'];
+        foreach ([-3, 0, 5] as $offset)
+        {
+            $mySQLConnection->query('DELETE FROM activity');
+            foreach (['DayBeforeNote' => '2026-01-30 23:59:59', 'FirstSecondNote' => '2026-01-31 00:00:00',
+                'LastSecondNote' => '2026-01-31 23:59:59', 'DayAfterNote' => '2026-02-01 00:00:00'] as $note => $userTime)
+            {
+                $mySQLConnection->query("INSERT INTO activity (data_item_type,data_item_id,type,notes,date_occurred,entered_by)
+                    VALUES (100,9101,400,'$note',DATE_SUB('$userTime', INTERVAL $offset HOUR),9100)");
+            }
+            $body = $this->request($get, timeZoneOffset: $offset);
+            self::assertStringContainsString('FirstSecondNote', $body, "Offset $offset");
+            self::assertStringContainsString('LastSecondNote', $body, "Offset $offset");
+            self::assertStringNotContainsString('DayBeforeNote', $body, "Offset $offset");
+            self::assertStringNotContainsString('DayAfterNote', $body, "Offset $offset");
+        }
+    }
+
+    public function testTodayAndYesterdayLinksUseTheUsersDate(): void
+    {
+        foreach ([-24, 0, 24] as $offset)
+        {
+            $body = $this->request(['m' => 'activity'], timeZoneOffset: $offset);
+            foreach (['Today' => $offset, 'Yesterday' => $offset - 24] as $label => $hours)
+            {
+                [$month, $day] = explode('-', date('n-j', strtotime("$hours hours")));
+                self::assertMatchesRegularExpression(
+                    "/startMonth=$month&amp;startDay=$day&amp;[^>]*>$label</", $body, "Offset $offset"
+                );
+            }
+        }
     }
 }

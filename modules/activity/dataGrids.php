@@ -48,18 +48,25 @@ class ActivityDataGrid extends DataGrid
         {
             $db = DatabaseConnection::getInstance();
 
+            /* The dates are in the user's time zone, but date_occurred is
+             * stored in the server's.
+             */
+            $dateSQL = 'DATE_SUB(%s, INTERVAL ' .
+                $db->makeQueryInteger($_SESSION['CATS']->getTimeZoneOffset()) . ' HOUR)';
+
             if (isset($parameters['startDate']) &&
                 self::isValidDate($parameters['startDate']))
             {
                 $this->dateCriterion .= ' AND activity.date_occurred >= ' .
-                    $db->makeQueryString($parameters['startDate']) . ' ';
+                    sprintf($dateSQL, $db->makeQueryString($parameters['startDate'])) . ' ';
             }
 
+            /* endDate is the day after the last day to include. */
             if (isset($parameters['endDate']) &&
                 self::isValidDate($parameters['endDate']))
             {
-                $this->dateCriterion .= ' AND activity.date_occurred <= ' .
-                    $db->makeQueryString($parameters['endDate']) . ' ';
+                $this->dateCriterion .= ' AND activity.date_occurred < ' .
+                    sprintf($dateSQL, $db->makeQueryString($parameters['endDate'])) . ' ';
             }
         }
 

@@ -244,7 +244,7 @@ class DateUtility
      * @param integer year
      * @return string YYYY-MM-DD
      */
-    public function formatSearchDate($month, $day, $year)
+    public static function formatSearchDate($month, $day, $year)
     {
         return date('Y-m-d', mktime(0, 0, 0, $month, $day, $year));
     }
