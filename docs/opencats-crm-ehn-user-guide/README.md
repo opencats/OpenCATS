@@ -13,11 +13,11 @@ This checklist supplements the feature plan. Preserve the separate Stage 6 mappi
 
 - [x] Screen public fork activity for July–December 2026. Compare the 49 identified active forks with upstream and check PR history. This was a source review only.
 - [ ] Complete the remaining CRM and migration readiness work. Reconcile local Stage 6 evidence with the published plan and check company activity ownership against the [existing fork proposal](https://github.com/anonymoususer72041/OpenCATS/tree/feature/company-owned-activities).
-- [ ] During the Stage 9 Best of Breed / First Base review, benchmark CATS, the current First Base interface and upstream Bootstrap alongside [NESP's daily workflow](https://github.com/NESP22/nesp-hiring-system/blob/master/docs/nesp/ADMIN_DAILY_WORKFLOW.md). Compare who owes a response, the next action, overdue work and colleague cover on representative recruiter journeys.
+- [ ] During the Stage 9 Best of Breed review, benchmark CATS, the maintainer fork’s current interface and upstream Bootstrap alongside [NESP's daily workflow](https://github.com/NESP22/nesp-hiring-system/blob/master/docs/nesp/ADMIN_DAILY_WORKFLOW.md). Compare who owes a response, the next action, overdue work and colleague cover on representative recruiter journeys.
 - [ ] Approve the design, publish the UI/UX Design Guide and implement the agreed interface across the application.
 - [ ] Before the pilot, decide which fork improvements fill remaining recruiter needs. Review [interviewer scorecards](https://github.com/NESP22/nesp-hiring-system/blob/master/docs/nesp/INTERVIEWER_POOL_AND_SCORECARDS.md), questionnaire follow-up and [vacancy deadlines](https://github.com/karotu/OpenCATS/tree/add-deadline-to-listing). Record adopt, adapt or defer for each. Check attribution, licence compatibility and current upstream equivalents before reusing code.
 - [ ] Test approved changes against the design guide and rehearsed migration. Complete the Stage 9 technical and competitive reassessment before formal recruiter acceptance.
-- [ ] Run the First Base recruiter pilot, resolve blockers and obtain separate production migration approval before deployment.
+- [ ] Run the recruiter pilot on the maintainer fork, resolve blockers and obtain separate production migration approval before deployment.
 
 ### Follow-up backlog outside the pilot criteria
 
