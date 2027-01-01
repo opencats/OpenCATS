@@ -259,12 +259,14 @@ class ActivityUI extends UserInterface
     private function getQuickLinks()
     {
         $today = array(
-            'month' => date('n'),
-            'day'   => date('j'),
-            'year'  => date('Y')
+            'month' => DateUtility::getAdjustedDate('n'),
+            'day'   => DateUtility::getAdjustedDate('j'),
+            'year'  => DateUtility::getAdjustedDate('Y')
         );
 
-        $yesterdayTimeStamp = DateUtility::subtractDaysFromDate(time(), 1);
+        $yesterdayTimeStamp = DateUtility::subtractDaysFromDate(
+            DateUtility::getAdjustedDate(), 1
+        );
         $yesterday = array(
             'month' => date('n', $yesterdayTimeStamp),
             'day'   => date('j', $yesterdayTimeStamp),
