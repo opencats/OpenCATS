@@ -16,6 +16,8 @@ include_once(LEGACY_ROOT . '/lib/Width.php');
 
 class ActivityDataGrid extends DataGrid
 {
+    protected $dateCriterion;
+
     // FIXME: Fix ugly indenting - ~400 character lines = bad.
     public function __construct($parameters, $misc)
     {   

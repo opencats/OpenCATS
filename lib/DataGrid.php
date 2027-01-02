@@ -205,10 +205,37 @@ class DataGrid
 
      private $_rs;
 
+     protected $_db;
+     protected $_totalEntries;
+     protected $_currentPage;
+     protected $_totalPages;
+     protected $_totalColumnWidths;
      protected $_parameters;
      protected $_instanceName;
      protected $_currentColumns;
+
+     /* Configured by the child constructor (see above).  These must stay null until a child
+      * sets them, because isset() is used to detect the ones which were left out.
+      */
+     protected $_tableWidth;
+     protected $_defaultAlphabeticalSortBy;
      protected $_defaultColumns;
+     protected $_classColumns;
+     protected $_dataItemIDColumn;
+     protected $_assignedCriterion;
+
+     public $defaultSortBy;
+     public $defaultSortDirection;
+     public $ajaxMode;
+     public $showExportColumn;
+     public $showExportCheckboxes;
+     public $showActionArea;
+     public $showChooseColumnsBox;
+     public $allowSorting;
+     public $allowResizing;
+     public $ignoreSavedColumnLayouts;
+     public $listStyle;
+     public $globalStyle;
 
     /**
      * Static function returns an object to the DataGrid that is indicated by $indentifier

@@ -17,6 +17,8 @@ include_once(LEGACY_ROOT . '/lib/Width.php');
 
 class ImportantPipelineDashboard extends DataGrid
 {
+    protected $dateCriterion;
+
     // FIXME: Fix ugly indenting - ~400 character lines = bad.
     public function __construct($parameters, $misc)
     {
@@ -48,7 +50,6 @@ class ImportantPipelineDashboard extends DataGrid
 
         $this->_db = DatabaseConnection::getInstance();
         $this->_assignedCriterion = "";
-        $this->_candidateIDColumn = 'company.company_id';
 
         $rawTimeFormat = (isset($_SESSION['CATS']) && $_SESSION['CATS']->isTimeFormat24())
             ? '%H:%i' : '%h:%i %p';
@@ -179,6 +180,9 @@ include_once(LEGACY_ROOT . '/lib/InfoString.php');
 
 class CallsDataGrid extends DataGrid
 {
+    protected $dateCriterion;
+    protected $_userID;
+
     // FIXME: Fix ugly indenting - ~400 character lines = bad.
     public function __construct($parameters, $misc)
     {

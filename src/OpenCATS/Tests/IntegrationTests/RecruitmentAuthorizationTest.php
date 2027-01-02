@@ -37,17 +37,7 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
         fclose($pipes[1]);
         fclose($pipes[2]);
         self::assertSame(0, proc_close($process), $errors . substr(strip_tags($body), -600));
-        // Report legacy grid deprecations to PHPUnit just as an in-process test would.
-        foreach (explode("\n", rtrim($errors)) as $diagnostic)
-        {
-            if (str_starts_with($diagnostic, 'PHP Deprecated:  Creation of dynamic property ActivityDataGrid::$') ||
-                str_starts_with($diagnostic, 'PHP Deprecated:  Creation of dynamic property candidatesListByViewDataGrid::$'))
-            {
-                trigger_error($diagnostic, E_USER_DEPRECATED);
-                continue;
-            }
-            self::assertSame('', $diagnostic);
-        }
+        self::assertSame('', $errors);
         self::assertStringNotContainsString('MySQL Query', $body);
         return $body;
     }
