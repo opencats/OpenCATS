@@ -22,6 +22,7 @@ session_name(CATS_SESSION_NAME);
 session_start();
 $session = new CATSSession();
 foreach (array('_isLoggedIn' => $request['loggedIn'], '_userID' => 9100, '_siteCompanyID' => 9101,
+    '_timeZoneOffset' => $request['timeZoneOffset'] ?? 0,
     '_accessLevel' => ACCESS_LEVEL_DELETE, '_realAccessLevel' => ACCESS_LEVEL_DELETE) as $name => $value)
 {
     (new ReflectionProperty(CATSSession::class, $name))->setValue($session, $value);

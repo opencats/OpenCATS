@@ -26,11 +26,11 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
             VALUES (9101,9101,100),(9101,9102,100),(9102,9101,100)");
     }
 
-    private function request(array $get, array $post = [], array $acl = [], bool $loggedIn = true, bool $router = false, ?string $stage = null): string
+    private function request(array $get, array $post = [], array $acl = [], bool $loggedIn = true, bool $router = false, ?string $stage = null, int $timeZoneOffset = 0): string
     {
         $process = proc_open([PHP_BINARY, __DIR__ . '/../Support/runSecurityRequest.php'],
             [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
-        fwrite($pipes[0], json_encode(compact('get', 'post', 'acl', 'loggedIn', 'router', 'stage'), JSON_THROW_ON_ERROR));
+        fwrite($pipes[0], json_encode(compact('get', 'post', 'acl', 'loggedIn', 'router', 'stage', 'timeZoneOffset'), JSON_THROW_ON_ERROR));
         fclose($pipes[0]);
         $body = stream_get_contents($pipes[1]);
         $errors = stream_get_contents($pipes[2]);
@@ -433,6 +433,35 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
         self::assertStringNotContainsString('VisibleRole', $this->request($general, [], ['joborders' => 0]));
         $this->request($general, ['regardingID' => '-1', 'candidateID' => '9101', 'activityNote' => 'General note'] + $post, ['joborders' => 0]);
         self::assertSame('1', $mySQLConnection->query("SELECT COUNT(*) FROM activity WHERE notes='General note' AND joborder_id IS NULL")->fetch_row()[0]);
+    }
+
+    public function testManualActivityTimeSurvivesTimeZoneOffsets(): void
+    {
+        global $mySQLConnection;
+        $forms = [
+            ['m' => 'candidates', 'a' => 'addActivity', 'candidateID' => '9101', 'jobOrderID' => '-1'],
+            ['m' => 'contacts', 'a' => 'addActivityScheduleEvent', 'contactID' => '9101']
+        ];
+        foreach ([-2 => '2026-07-08 01:37:00', 0 => '2026-07-07 23:37:00', 5 => '2026-07-07 18:37:00'] as $offset => $stored)
+        {
+            foreach ($forms as $get)
+            {
+                $note = $get['m'] . ' note ' . $offset;
+                $this->request($get, $get + ['addActivity' => '1', 'activityTypeID' => '400', 'regardingID' => '-1',
+                    'activityNote' => $note, 'activityDate' => '07-07-26', 'activityHour' => '11',
+                    'activityMinute' => '37', 'activityMeridiem' => 'PM'], timeZoneOffset: $offset);
+                $query = "SELECT activity_id, date_occurred FROM activity WHERE notes='" . $note . "'";
+                [$activityID, $dateOccurred] = $mySQLConnection->query($query)->fetch_row();
+                self::assertSame($stored, $dateOccurred, $note);
+
+                /* Saving the displayed values again must not move the activity. */
+                $body = $this->request(['f' => 'editActivity'], ['activityID' => $activityID, 'type' => '400',
+                    'jobOrderID' => 'NULL', 'notes' => $note, 'date' => '07-07-26', 'hour' => '11',
+                    'minute' => '37', 'ampm' => 'PM'], timeZoneOffset: $offset);
+                self::assertStringContainsString('<date>07-07-26 (11:37 PM)</date>', $body);
+                self::assertSame($stored, $mySQLConnection->query($query)->fetch_row()[1], $note);
+            }
+        }
     }
 
     public function testRelatedModalsValidateAccessAndFilterSelections(): void
