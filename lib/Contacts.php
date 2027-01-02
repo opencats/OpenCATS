@@ -968,14 +968,14 @@ class ContactsDataGrid extends DataGrid
                                      'pagerWidth'   => 120,
                                      'alphaNavigation' => true,
                                      'pagerOptional'  => true,
-                                     'filter'         => 'company_department.department'),
+                                     'filter'         => 'company_department.name'),
 
             'Work Phone' =>   array('select'  => 'contact.phone_work AS workPhone',
                                      'sortableColumn'    => 'workPhone',
                                      'pagerWidth'   => 140,
                                      'alphaNavigation' => false,
                                      'pagerOptional'  => true,
-                                     'filter'         => 'contact.work_phone'),
+                                     'filter'         => 'contact.phone_work'),
 
             'Cell Phone' =>    array('select'  => 'contact.phone_cell AS cellPhone',
                                      'sortableColumn'    => 'cellPhone',

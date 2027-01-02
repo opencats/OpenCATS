@@ -1258,8 +1258,9 @@ class DataGrid
                 }
 
                 /* The / character works as an OR clause for filters, exclude url and web_site */
-                if((strpos($this->_classColumns[$columnName]['filter'], 'web_site') !== false) ||
-                   (strpos($this->_classColumns[$columnName]['filter'], 'url') !== false))
+                $filterColumn = $this->_classColumns[$columnName]['filter'] ?? '';
+                if (strpos($filterColumn, 'web_site') !== false ||
+                    strpos($filterColumn, 'url') !== false)
                 {
                     $arguments = array($argument);
                 }

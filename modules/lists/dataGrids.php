@@ -61,7 +61,7 @@ class ListsDataGrid extends DataGrid
                                       'sortableColumn' => 'isDynamic',
                                       'pagerWidth'     => 75,
                                       'pagerOptional'  => true,
-                                      'filter'         => 'data_item_type.short_description'),
+                                      'filter'         => 'IF(saved_list.is_dynamic = 1, \'Dynamic\', \'Static\')'),
             'Data Type' =>      array('select'         => 'data_item_type.short_description AS dataItemTypeSortDesc', 
                                       'join'           => 'LEFT JOIN data_item_type on data_item_type.data_item_type_id = saved_list.data_item_type',
                                       'pagerRender'    => 'return ($rsData[\'dataItemTypeSortDesc\']);',
@@ -121,6 +121,8 @@ class ListsDataGrid extends DataGrid
                 datagrid_instance as datagridInstance,
                 parameters as parameters,
                 created_by as createdBy,
+                saved_list.date_created as dateCreatedSort,
+                saved_list.date_modified as dateModifiedSort,
             %s
             FROM
                 saved_list
