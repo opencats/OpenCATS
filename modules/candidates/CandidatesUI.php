@@ -3300,7 +3300,8 @@ class CandidatesUI extends UserInterface
                 $activityNote,
                 $this->_userID,
                 $regardingID,
-                $activityDateOccurred
+                $activityDateOccurred,
+                $_SESSION['CATS']->getTimeZoneOffset()
             );
             $activityTypeDescription = ResultSetUtility::getColumnValueByIDValue(
                 $activityTypes, 'typeID', $activityTypeID, 'type'

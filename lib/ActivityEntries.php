@@ -63,11 +63,15 @@ class ActivityEntries
      * @param string Activity notes.
      * @param integer Entered-by user ID.
      * @param integer Job Order ID; -1 for general (stored as NULL).
-     * @param string Date occurred timestamp (YYYY-MM-DD HH:MM:SS); false for NOW().
+     * @param string Date occurred timestamp (YYYY-MM-DD HH:MM:SS) in the
+     *               user's time zone; false for NOW().
+     * @param integer Offset in hours between the user's time zone and the
+     *                server time zone.
      * @return integer New Activity ID; -1 on failure.
      */
     public function add($dataItemID, $dataItemType, $activityType,
-        $activityNotes, $enteredBy, $jobOrderID = -1, $dateOccurred = false)
+        $activityNotes, $enteredBy, $jobOrderID = -1, $dateOccurred = false,
+        $timezoneOffset = 0)
     {
         if (!ctype_digit((string) $jobOrderID) || (int) $jobOrderID <= 0)
         {
@@ -77,7 +81,11 @@ class ActivityEntries
         if (is_string($dateOccurred) &&
             preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $dateOccurred))
         {
-            $dateOccurredSQL = $this->_db->makeQueryString($dateOccurred);
+            $dateOccurredSQL = sprintf(
+                'DATE_SUB(%s, INTERVAL %s HOUR)',
+                $this->_db->makeQueryString($dateOccurred),
+                $this->_db->makeQueryInteger($timezoneOffset)
+            );
         }
         else
         {
