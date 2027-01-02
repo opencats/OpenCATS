@@ -193,16 +193,6 @@
                                 </div></div>
                                 <div class="list-group-item"><div class="row g-2">
                                     <div class="col-sm-4 col-lg-3 fw-semibold">
-                                        <a href="<?php echo(CATSUtility::getIndexName()); ?>?m=settings&amp;a=administration&amp;s=newVersionCheck">
-                                            New Version Check
-                                        </a>
-                                    </div>
-                                    <div class="col-sm-8 col-lg-9">
-                                        Change how CATS checks periodically for new versions.
-                                    </div>
-                                </div></div>
-                                <div class="list-group-item"><div class="row g-2">
-                                    <div class="col-sm-4 col-lg-3 fw-semibold">
                                         <a href="<?php echo(CATSUtility::getIndexName()); ?>?m=settings&amp;a=administration&amp;s=systemInformation">
                                             System Information
                                         </a>

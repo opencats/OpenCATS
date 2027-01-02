@@ -156,6 +156,24 @@ class RecruitmentAuthorizationTest extends DatabaseTestCase
         self::assertStringNotContainsString('VisibleRole', $this->request($page));
     }
 
+    public function testOldVersionCheckSettingsAreIgnored(): void
+    {
+        global $mySQLConnection;
+        // An upgraded site which had the check enabled and was told about a newer version.
+        $mySQLConnection->query("UPDATE `system` SET uid=0, disable_version_check=0, available_version=99999999,
+            available_version_description='UpgradeNews', date_version_checked='2009-11-19'");
+        $query = 'SELECT * FROM `system`';
+        $before = $mySQLConnection->query($query)->fetch_assoc();
+        foreach ([['m' => 'home'], ['m' => 'settings', 'a' => 'administration']] as $get)
+        {
+            $body = $this->request($get, [], ['' => 500]);
+            self::assertStringContainsString('Administrator</span>', $body);
+            self::assertStringNotContainsString('Update available', $body);
+            self::assertStringNotContainsString('New Version Check', $body);
+        }
+        self::assertSame($before, $mySQLConnection->query($query)->fetch_assoc());
+    }
+
     public function testPipelineChangesCheckBothParentsBeforeAnyWrites(): void
     {
         $before = $this->state();
