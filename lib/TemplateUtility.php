@@ -12,7 +12,6 @@
 include_once(LEGACY_ROOT . '/vendor/autoload.php');
 include_once(LEGACY_ROOT . '/lib/Candidates.php');
 include_once(LEGACY_ROOT . '/lib/DateUtility.php');
-include_once(LEGACY_ROOT . '/lib/SystemInfo.php');
 
 use OpenCATS\UI\QuickActionMenu;
 
@@ -107,21 +106,6 @@ class TemplateUtility
             if ($_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) >= ACCESS_LEVEL_SA)
             {
                 echo '<span class="badge text-bg-secondary">Administrator</span>', "\n";
-            }
-
-            $systemInfo = new SystemInfo();
-            $systemInfoData = $systemInfo->getSystemInfo();
-
-            if (isset($systemInfoData['available_version']) &&
-                $systemInfoData['available_version'] > CATSUtility::getVersionAsInteger() &&
-                isset($systemInfoData['disable_version_check']) &&
-                !$systemInfoData['disable_version_check'] &&
-                $_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT) >= ACCESS_LEVEL_SA)
-            {
-                echo '<a href="http://www.catsone.com/download.php"',
-                ' target="catsdl"',
-                ' class="badge text-bg-warning text-decoration-none">',
-                'Update available</a>', "\n";
             }
 
             if (!$_SESSION['CATS']->accountActive())

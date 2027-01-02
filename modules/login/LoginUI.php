@@ -9,9 +9,7 @@
  * See LICENSE.md.
  */
 
-include_once(LEGACY_ROOT . '/lib/SystemInfo.php');
 include_once(LEGACY_ROOT . '/lib/Mailer.php');
-include_once(LEGACY_ROOT . '/lib/NewVersionCheck.php');
 include_once(LEGACY_ROOT . '/lib/Wizard.php');
 
 class LoginUI extends UserInterface
@@ -170,8 +168,6 @@ class LoginUI extends UserInterface
             return;
         }
 
-        $systemInfoDb = new SystemInfo();
-
         $accessLevel = $_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT);
 
         $mailerSettings = new MailerSettings();
@@ -271,8 +267,6 @@ class LoginUI extends UserInterface
         else if ($accessLevel >= ACCESS_LEVEL_SA &&
                  $mailerSettingsRS['configured'] == '0')
         {
-            NewVersionCheck::checkForUpdate();
-
             $this->_template->assign('inputType', 'conclusion');
             $this->_template->assign('title', 'E-Mail Disabled');
             $this->_template->assign('prompt', 'E-mail features are disabled. In order to enable e-mail features (such as e-mail notifications), please configure your e-mail settings by clicking on the Settings tab and then clicking on Administration.');

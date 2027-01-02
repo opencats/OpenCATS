@@ -1024,34 +1024,6 @@ class Users
     }
 
     /**
-     * Get information about all users that have logged into CATS
-     * and performed an action in the last 14 days.
-     *
-     * @return array
-     */
-    public function getUsageData()
-    {
-        // FIXME: This definatly has to need some optimization.
-        $sql = sprintf(
-                "SELECT
-                COUNT(DISTINCT user_login.user_id) AS inUseUsers
-                FROM
-                user_login
-                WHERE
-                date_refreshed > DATE_SUB(NOW(), INTERVAL 14 DAY)"
-                );
-
-        $rs = $this->_db->getAssoc($sql);
-
-        if (!isset($rs['inUseUsers']) || empty($rs['inUseUsers']))
-        {
-            $rs['inUseUsers'] = 0;
-        }
-
-        return $rs['inUseUsers'];
-    }
-
-    /**
      * Get a list of all active users for a given site with an optional
      * imposed limit.
      *

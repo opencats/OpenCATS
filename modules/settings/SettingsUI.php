@@ -10,7 +10,6 @@
  */
 
 include_once(LEGACY_ROOT . '/lib/LoginActivity.php');
-include_once(LEGACY_ROOT . '/lib/NewVersionCheck.php');
 include_once(LEGACY_ROOT . '/lib/Candidates.php');
 include_once(LEGACY_ROOT . '/lib/Companies.php');
 include_once(LEGACY_ROOT . '/lib/Contacts.php');
@@ -2250,8 +2249,6 @@ class SettingsUI extends UserInterface
 
     private function newInstallFinished()
     {
-        NewVersionCheck::checkForUpdate();
-
         $accessLevel = $_SESSION['CATS']->getAccessLevel(ACL::SECOBJ_ROOT);
 
         $mailerSettings = new MailerSettings();
@@ -2372,27 +2369,6 @@ class SettingsUI extends UserInterface
      */
     private function administration()
     {
-        $systemInfo = new SystemInfo();
-        $systemInfoData = $systemInfo->getSystemInfo();
-
-        if (isset($systemInfoData['available_version']) && $systemInfoData['available_version'] > CATSUtility::getVersionAsInteger())
-        {
-            $newVersion = true;
-        }
-        else
-        {
-            $newVersion = false;
-        }
-
-        if (isset($systemInfoData['disable_version_check']) && $systemInfoData['disable_version_check'])
-        {
-            $versionCheckPref = false;
-        }
-        else
-        {
-            $versionCheckPref = true;
-        }
-
         if ($this->getUserAccessLevel('settings.administration') >= ACCESS_LEVEL_ROOT || $this->getUserAccessLevel('settings.administration') == ACCESS_LEVEL_DEMO)
         {
             $systemAdministration = true;
@@ -2409,19 +2385,6 @@ class SettingsUI extends UserInterface
             {
                 case 'siteName':
                     $templateFile = './modules/settings/SiteName.tpl';
-                    break;
-
-                case 'newVersionCheck':
-                    if (!$systemAdministration)
-                    {
-                        CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for administration.');
-                    }
-
-                    $this->_template->assign('versionCheckPref', $versionCheckPref);
-                    $this->_template->assign('availableVersion', $systemInfoData['available_version']);
-                    $this->_template->assign('newVersion', $newVersion);
-                    $this->_template->assign('newVersionNews', NewVersionCheck::getNews());
-                    $templateFile = './modules/settings/NewVersionCheck.tpl';
                     break;
 
                 case 'passwords':
@@ -2569,20 +2532,6 @@ class SettingsUI extends UserInterface
                 CATSUtility::transferRelativeURI('m=settings&a=administration');
                 break;
 
-            case 'changeVersionCheck':
-                if ($this->getUserAccessLevel('settings.administration.changeVersionName') < ACCESS_LEVEL_ROOT)
-                {
-                    CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for administration.');
-                }
-
-                $this->changeNewVersionCheck(
-                    $this->isChecked('versionCheck', $_POST)
-                );
-
-                $versionCheckPref = $this->isChecked('versionCheck', $_POST);
-                CATSUtility::transferRelativeURI('m=settings&a=administration');
-                break;
-
             case 'localization':
                 if ($this->getUserAccessLevel('settings.administration.localization') < ACCESS_LEVEL_SA)
                 {
@@ -2665,18 +2614,6 @@ class SettingsUI extends UserInterface
         $site->setName($newSiteName);
 
         $_SESSION['CATS']->setSiteName($newSiteName);
-        NewVersionCheck::checkForUpdate();
-    }
-
-    /*
-     *  Called by Administration to change new version preferences.
-     */
-    private function changeNewVersionCheck($enableNewVersionCheck)
-    {
-        $systemInfo = new SystemInfo();
-        $systemInfo->updateVersionCheckPrefs($enableNewVersionCheck);
-
-        NewVersionCheck::checkForUpdate();
     }
 
     /*
